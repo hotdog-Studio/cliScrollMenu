@@ -11,7 +11,8 @@ $script:MenuOptions = [pscustomobject]@{
     FooterTextColor = [consolecolor]::White
     MenuItemColor   = [consolecolor]::White
     MenuNameColor   = [consolecolor]::White
-    MaxWith         = 80
+    MaxWidth        = 80
+    MaxHeight       = 80
 }
 
 function Get-Menu

@@ -84,6 +84,9 @@ Param
     ,    
     [switch]
     $DisableConfirm
+    ,
+    [switch]
+    $DisableMultiSelect
     ,    
     [Parameter(ParameterSetName="ByName")]
     [string]
@@ -108,24 +111,12 @@ PROCESS
         Description = "$Description"
         Action = $Action
         ConfirmBeforeInvoke = -not $DisableConfirm
+        DisableMultiSelect = $DisableMultiSelect
     }
 
     if ($PSBoundParameters.ContainsKey("MenuName"))
     {
         $MenuObject = Get-Menu -Name $MenuName
-    }
-    else
-    {
-        #$menu = Get-Menu -MainMenu    
-    }    
-
-    foreach ($Item in $menu.MenuItems)
-    {
-        if ($Item.Name -eq "$Name")
-        {
-            Write-Error -Message "$f -  Duplicate MenuItem name detected in menu [$($menu.Name)]"
-            break
-        }
     }
 
     if ($PSBoundParameters.ContainsKey("MenuObject") -or $MenuObject)

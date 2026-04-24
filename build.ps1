@@ -1,6 +1,6 @@
 ﻿[cmdletbinding()]
 Param(
-    [string]$ModuleFileName = 'CliMenu.psm1'
+    [string]$ModuleFileName = 'CliScrollMenu.psm1'
     ,
     [switch]$Major
     ,
@@ -22,7 +22,7 @@ END
 
     $functionFilter = Join-Path -path . -ChildPath Functions | Join-Path -ChildPath *.ps1 
     
-    $fileList = Get-ChildItem -Filter "$functionFilter" | where name -NotLike "*Tests*"
+    $fileList = Get-ChildItem -Filter "$functionFilter" | Where-Object name -NotLike "*Tests*"
 
     #$ModuleName = (Get-ChildItem -Path $ModuleFileName -ErrorAction SilentlyContinue).BaseName
     $ModuleName = $ModuleFileName.Split('.') | Select-Object -first 1
@@ -37,7 +37,7 @@ END
     }
 
     $ExportedFunctions = New-Object System.Collections.ArrayList
-    $fileList | foreach {
+    $fileList | ForEach-Object {
         Write-Verbose -Message "$F -  Function = $($_.BaseName) added"
         $null = $ExportedFunctions.Add($_.BaseName)
     }
@@ -216,8 +216,8 @@ END
     $formatsPath = $PSScriptRoot | Join-Path -ChildPath Formats
     foreach($file in (Get-ChildItem -Path $formatsPath))
     {
-        Write-Verbose -Message "$f - Adding formats file $($file.FullName)"
-        $null = $FormatsToProcess.Add($file.FullName)
+        Write-Verbose -Message "$f - Adding formats file $($file.Name)"
+        $null = $FormatsToProcess.Add("Formats\$($file.Name)")
     }
 
     Write-Verbose -Message "$f - Creating manifestfile"
@@ -249,16 +249,16 @@ ModuleVersion = '$versionString'
 # CompatiblePSEditions = @()
 
 # ID used to uniquely identify this module
-GUID = 'cf5f7609-0631-472e-8617-19f58a2adef4'
+GUID = 'bf8bc980-c3b7-4966-8057-4fad3856e131'
 
 # Author of this module
-Author = 'Tore Grøneng @toregroneng tore.groneng@gmail.com'
+Author = 'Thomas Southcott - @hotdog.studio'
 
 # Company or vendor of this module
-CompanyName = 'Rebase AS'
+CompanyName = ''
 
 # Copyright statement for this module
-Copyright = '(c) 2015 Tore Groneng @toregroneng tore.groneng@gmail.com'
+Copyright = '(c) 2015 Tore Groneng @toregroneng tore.groneng@gmail.com - 2026 Thomas Southcott @hotdog.studio'
 
 # Description of the functionality provided by this module
 Description = '$Description'
@@ -326,13 +326,13 @@ PrivateData = @{
     PSData = @{
 
         # Tags applied to this module. These help with module discovery in online galleries.
-        # Tags = @()
+        Tags = @("Menu","Cli","Sub-Menu","Main-Menu","Show-Command","Console","Menus","User")
 
         # A URL to the license for this module.
         # LicenseUri = ''
 
         # A URL to the main website for this project.
-        ProjectUri = 'https://github.com/torgro/cliMenu'
+        ProjectUri = 'https://github.com/thomassouthcott/cliScrollMenu'
 
         # A URL to an icon representing this module.
         # IconUri = ''

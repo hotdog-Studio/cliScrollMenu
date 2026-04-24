@@ -1,25 +1,25 @@
-@{
+﻿@{
 
 # Script module or binary module file associated with this manifest.
-RootModule = 'CliMenu.psm1'
+RootModule = 'CliScrollMenu.psm1'
 
 # Version number of this module.
-ModuleVersion = '1.0.66'
+ModuleVersion = '1.0.1'
 
 # Supported PSEditions
 # CompatiblePSEditions = @()
 
 # ID used to uniquely identify this module
-GUID = 'cf5f7609-0631-472e-8617-19f58a2adef4'
+GUID = 'bf8bc980-c3b7-4966-8057-4fad3856e131'
 
 # Author of this module
-Author = 'Tore Grøneng @toregroneng tore.groneng@gmail.com'
+Author = 'Thomas Southcott - @hotdog.studio'
 
 # Company or vendor of this module
-CompanyName = 'Rebase AS'
+CompanyName = ''
 
 # Copyright statement for this module
-Copyright = '(c) 2015 Tore Groneng @toregroneng tore.groneng@gmail.com'
+Copyright = '(c) 2015 Tore Groneng @toregroneng tore.groneng@gmail.com - 2026 Thomas Southcott @hotdog.studio'
 
 # Description of the functionality provided by this module
 Description = 'Easily build and edit CLI menus in Powershell'
@@ -55,13 +55,13 @@ ScriptsToProcess = @()
 TypesToProcess = @()
 
 # Format files (.ps1xml) to be loaded when importing this module
-FormatsToProcess = @()
+FormatsToProcess = @("Formats\Format.xml")
 
 # Modules to import as nested modules of the module specified in RootModule/ModuleToProcess
 NestedModules = @()
 
 # Functions to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no functions to export.
-FunctionsToExport = @("Add-MenuItem","Get-Menu","Get-MenuItem","Get-MenuOption","New-Menu","New-MenuItem","Set-MenuOption","Show-Menu")
+FunctionsToExport = @("Add-BuiltInMenuItem","Add-MenuItem","Get-BuiltInMenuItem","Get-BuiltInMenuItems","Get-Menu","Get-MenuItem","Get-MenuOption","New-Menu","New-MenuItem","Remove-MenuItem","Set-MenuOption","Show-ListMenu","Show-Menu","Show-SubMenu")
 
 # Cmdlets to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no cmdlets to export.
 CmdletsToExport = @()
@@ -87,13 +87,13 @@ PrivateData = @{
     PSData = @{
 
         # Tags applied to this module. These help with module discovery in online galleries.
-        # Tags = @()
+        Tags = @("Menu","Cli","Sub-Menu","Main-Menu","Show-Command","Console","Menus","User")
 
         # A URL to the license for this module.
         # LicenseUri = ''
 
         # A URL to the main website for this project.
-        ProjectUri = 'https://github.com/torgro/cliMenu'
+        ProjectUri = 'https://github.com/thomassouthcott/cliScrollMenu'
 
         # A URL to an icon representing this module.
         # IconUri = ''
