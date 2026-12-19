@@ -1,4 +1,4 @@
-﻿Remove-Module -Name CliScrollMenu -ErrorAction SilentlyContinue; Import-Module -Name CliScrollMenu -Force -Verbose:$true
+﻿Import-Module -Name "$PSScriptRoot\..\CliScrollMenu.psd1" -Force -Verbose:$true
 
 $global:Props = @{
     SelectedItem = $null
@@ -30,42 +30,6 @@ function Write-Log {
         "$timestamp - $Message" | Add-Content -Path $logFile
     }
 }
-Function Get-ConsoleWidth
-{
-  <#
-    .SYNOPSIS
-    Returns the width of the current PowerShell Console
-    .DESCRIPTION
-    Returns the width of the current PowerShell Console
-    .EXAMPLE
-    $width = Get-ConsoleWidth
-    Stores the Console Width into the $width variable.
-  #>
-  $width = (Get-Host).UI.RawUI.WindowSize.Width
-  if ($width -le 0) {
-    $width = 80  # Default fallback width
-  }
-  return $width
-}
-
-Function Get-ConsoleHeight
-{
-    <#
-        .SYNOPSIS
-        Returns the height of the current PowerShell Console
-        .DESCRIPTION
-        Returns the height of the current PowerShell Console
-        .EXAMPLE
-        $height = Get-ConsoleHeight
-        Stores the Console Height into the $height variable.
-    #>
-    $height = (Get-Host).UI.RawUI.WindowSize.Height
-    if ($height -le 0) {
-        $height = 25  # Default fallback height
-    }
-    return $height
-}
-
 Function Write-Both {
     <#
     .SYNOPSIS
@@ -109,7 +73,7 @@ Function Invoke-FileBrowser {
 
     $files = @(Get-ChildItem -Path $Path -ErrorAction SilentlyContinue)
     if ($files.Count -eq 0) {
-                Write-Host "Downloads folder is empty" -ForegroundColor Yellow
+                Write-Host "Folder is empty" -ForegroundColor Yellow
                 return
     }
     $currentPath = $Path
@@ -134,7 +98,7 @@ Function Invoke-FileBrowser {
         elseif ($selected -is [System.IO.DirectoryInfo] -or $selected -eq $parentPath) {
             $currentPath = if ($selected -is [System.IO.DirectoryInfo]) { $selected.FullName } else { $parentPath }
             $files = @(Get-ChildItem -Path $currentPath -ErrorAction SilentlyContinue)
-            if ($items.Count -eq 0) {
+            if ($files.Count -eq 0) {
                 $lastResult = "This folder is empty"
                 continue
             }
@@ -200,8 +164,6 @@ function Add-BigDisplayItem {
     $global:Display.$Name = $DisplayName
 }
 
-$width = Get-ConsoleWidth
-$height = Get-ConsoleHeight
 $heading = "kinda bad file browser"
 $subHeading = "K.B.F.B"
 $menuFillChar = "#"
@@ -210,7 +172,8 @@ Set-MenuOption -HeadingColor DarkCyan -MenuNameColor DarkGray -SubHeadingColor G
 Set-MenuOption -Heading $heading -SubHeading $subHeading -MenuFillChar $menuFillChar -MenuFillColor DarkYellow
 Set-MenuOption -HeadingColor DarkCyan -MenuNameColor DarkGray -SubHeadingColor Green -FooterTextColor DarkGray
 
-Set-MenuOption -MaxWidth $width -MaxHeight $height
+# 0 = always as big as the window, the menu follows it when the window is resized
+Set-MenuOption -MaxWidth 0 -MaxHeight 0
 
 $newMenu = @{
     Name = "Main"
@@ -298,7 +261,7 @@ $copySelectedItem = @{
                     }
                 }
                 Write-Both "Copying item: $($global:Props.SelectedItem.FullName) to $(if ($selected.FullName) { $selected.FullName } else { $selected })."
-                if ($selected.FullName) { Update-SelectedItem -Props $global:Props -Display $global:Display -SelectedItem $selected }
+                if ($selected.FullName) { Update-SelectedItem -SelectedItem $selected }
              }
              else {
                 Write-Both "No destination selected to copy the item to."
@@ -328,7 +291,7 @@ $moveSelectedItem = @{
                     }
                 }
                 Write-Both "Moving item: $($global:Props.SelectedItem.FullName) to $(if ($selected.FullName) { $selected.FullName } else { $selected })."
-                if ($selected.FullName) { Update-SelectedItem -Props $global:Props -Display $global:Display -SelectedItem $selected }
+                if ($selected.FullName) { Update-SelectedItem -SelectedItem $selected }
              }
              else {
                 Write-Both "No destination selected to move the item to."
@@ -380,15 +343,17 @@ Add-BuiltInMenuItem -MenuName Main -Item 'Timestamp'
 Add-BuiltInMenuItem -MenuName Main -Item 'Exit'
 
 # Create a new menu (sub-menu)
-$subMenu = New-Menu @subMenu | New-MenuItem @writeHostItem -DisableConfirm
+$subMenu = New-Menu @subMenu
+$subMenu | New-MenuItem @writeHostItem -DisableConfirm
 # Add menu item to the menu named 'SubMenu'
-$subMenu | New-MenuItem @goToSubSubItem -DisableConfirm
+New-MenuItem @goToSubSubItem -DisableConfirm -MenuName SubMenu
 Add-BuiltInMenuItem -MenuName SubMenu -Item 'GoToParent'
 Add-BuiltInMenuItem -MenuName SubMenu -Item 'GoToMainMenu'
 Add-BuiltInMenuItem -MenuName SubMenu -Item 'Exit'
 
 # Create a new menu (sub-sub-menu)
-$subSubMenu = New-Menu @subSubMenu | New-MenuItem @writeHostItem -DisableConfirm
+$subSubMenu = New-Menu @subSubMenu
+$subSubMenu | New-MenuItem @writeHostItem -DisableConfirm
 # Add menu item to the menu named 'SubSubMenu'
 Add-BuiltInMenuItem -MenuName SubSubMenu -Item 'GoToParent'
 Add-BuiltInMenuItem -MenuName SubSubMenu -Item 'GoToMainMenu'
