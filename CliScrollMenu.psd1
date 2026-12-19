@@ -62,7 +62,7 @@ FormatsToProcess = @()
 NestedModules = @()
 
 # Functions to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no functions to export.
-FunctionsToExport = @("Add-BuiltInMenuItem","Add-MenuItem","Get-BuiltInMenuItem","Get-BuiltInMenuItems","Get-Menu","Get-MenuItem","Get-MenuOption","New-Menu","New-MenuItem","Remove-MenuItem","Set-MenuOption","Show-ListMenu","Show-Menu","Show-SubMenu")
+FunctionsToExport = @("Add-BuiltInMenuItem","Add-MenuItem","Get-BuiltInMenuItem","Get-BuiltInMenuItems","Get-Menu","Get-MenuItem","Get-MenuOption","Invoke-MenuCommand","New-Menu","New-MenuItem","Remove-MenuItem","Set-MenuOption","Show-ListMenu","Show-Menu","Show-SubMenu")
 
 # Cmdlets to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no cmdlets to export.
 CmdletsToExport = @()

@@ -221,6 +221,28 @@ $colour = Show-ListMenu -MenuItems "Red", "Green", "Blue" -MenuName "Pick a colo
 ```
 
 
+### `Invoke-MenuCommand`
+
+Runs a command and shows what it prints where the menu items normally are. The output can be scrolled, also while the command is still running. Ctrl+C stops the command and not your script. When the command has finished or was stopped, the output stays on screen until Enter is pressed.
+
+| Parameter | Description |
+|---|---|
+| `-Command` | What to run, as text or as a script block. Anything that can be typed at the prompt: a program, a cmdlet, a script |
+| `-Title` | Shown at the top of the frame, the command itself when left out |
+| `-PassThru` | Return an object with the `Output`, the `ExitCode` and whether it was `Stopped` |
+
+```powershell
+Invoke-MenuCommand -Command "ping -n 10 localhost"
+
+# From a menu item
+New-MenuItem -Name Pull -DisplayName "Update the repo" -DisableConfirm -MenuName Main -Action {
+    Invoke-MenuCommand -Command { git pull } -Title "git pull"
+}
+```
+
+The command runs in a PowerShell process of its own. It does not see the variables and functions of your script, and it can not ask for input: a program that needs the keyboard or draws its own screen does not work in here. The last 5000 lines of output are kept.
+
+
 ## Keyboard controls
 
 | Key | Action |
@@ -234,6 +256,8 @@ $colour = Show-ListMenu -MenuItems "Red", "Green", "Blue" -MenuName "Pick a colo
 | Enter | Confirm selection |
 | Space | Toggle item (multi-select mode only) |
 | Esc | Go back without selecting anything |
+
+While `Invoke-MenuCommand` shows the output of a command, the arrow keys, Page Up / Page Down and Home / End scroll through it, Ctrl+C stops the command, and Enter goes back once it has ended.
 
 
 ## Footer display area
