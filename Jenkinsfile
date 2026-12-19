@@ -14,15 +14,43 @@
 // version can never be replaced, so a failure after the tag is a hard failure that leaves a gap. A rebuild of
 // the tagged commit finds the tag on HEAD and carries on, and publish.ps1 skips a version that is already out.
 //
-// Credentials: Secret text `psgallery-api-key` (the Gallery API key, they expire after a year at most). The
-// tag is pushed with the job's own checkout credential.
-// Jenkins global (optional): CLISCROLLMENU_GIT_CREDENTIALS_ID, used when the pipeline can not see the
-// checkout credential.
+// Credentials: Secret text `psgallery-api-key` (the Gallery API key, they expire after a year at most) and
+// Secret text `ntfy-ci-token`, the ntfy access token (shared with the other jobs). The tag is pushed with
+// the job's own checkout credential.
+// Jenkins globals (both optional): CLISCROLLMENU_GIT_CREDENTIALS_ID, used when the pipeline can not see the
+// checkout credential. CLISCROLLMENU_NTFY_URL, the ntfy topic address a failed or fixed build is announced
+// to (none are sent when unset).
+
+// Push the build outcome to the ntfy topic in CLISCROLLMENU_NTFY_URL. A missing URL or credential is a log
+// line, never a failed build. Only failures/aborts and the first green after a failure notify, so a healthy
+// pipeline stays silent.
+def notifyNtfy() {
+    if (!env.CLISCROLLMENU_NTFY_URL) {
+        echo 'ntfy: the Jenkins global CLISCROLLMENU_NTFY_URL is not set, build notification skipped'
+        return
+    }
+    def result   = currentBuild.currentResult ?: 'SUCCESS'
+    def previous = currentBuild.previousBuild?.result
+    def fixed    = (result == 'SUCCESS' && previous != null && previous != 'SUCCESS')
+    if (result == 'SUCCESS' && !fixed) { return }
+    def priority = (result == 'SUCCESS') ? '1' : (result == 'UNSTABLE' ? '3' : '4')
+    def title    = fixed ? "${env.JOB_NAME} ${currentBuild.displayName} fixed" : "${env.JOB_NAME} ${currentBuild.displayName} ${result}"
+    try {
+        withCredentials([string(credentialsId: 'ntfy-ci-token', variable: 'NTFY_TOKEN')]) {
+            sh """curl -fsS -m 15 -H "Authorization: Bearer \$NTFY_TOKEN" -H "Title: ${title}" -H "Priority: ${priority}" \\
+                  -H "Click: ${env.BUILD_URL}" -H "Tags: ${fixed ? 'white_check_mark' : 'x'}" \\
+                  -d "${env.BUILD_URL}console" "\$CLISCROLLMENU_NTFY_URL" >/dev/null || true"""
+        }
+    } catch (ignored) {
+        echo 'ntfy: credential ntfy-ci-token not configured, build notification skipped'
+    }
+}
 
 // one build at a time: the Version and Release stages assume nobody else is making a tag
 properties([disableConcurrentBuilds()])
 
 node {
+  try {
     def gitCred = null
     def version = null
 
@@ -103,4 +131,12 @@ node {
             echo "released v${version}: git tag v${version}, PowerShell Gallery CliScrollMenu ${version}"
         }
     }
+  } catch (e) {
+    // An `error` from any stage lands here: record it, notify, re-throw so Jenkins still marks the build
+    // the way it always did.
+    currentBuild.result = currentBuild.result ?: 'FAILURE'
+    throw e
+  } finally {
+    notifyNtfy()
+  }
 }
