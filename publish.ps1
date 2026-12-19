@@ -38,6 +38,24 @@ if (-not $nuget)
     Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null
 }
 
+# The PowerShellGet that comes with Windows (1.0.0.1) pushes the package with a NuGet.exe it downloads itself,
+# version 2.8. That one can not do TLS 1.2 and the Gallery accepts nothing older, so it gets a newer one in the
+# place where it looks. PowerShellGet 2 and up fetch a new enough one on their own
+if ((Get-Command -Name Publish-Module).Version -lt [version]"2.0")
+{
+    $psGetFolder = "Microsoft\Windows\PowerShell\PowerShellGet"
+    $nugetExe = Join-Path -Path $env:ProgramData -ChildPath $psGetFolder | Join-Path -ChildPath NuGet.exe
+    if (-not (Test-Path -Path $nugetExe))
+    {
+        $nugetExe = Join-Path -Path $env:LOCALAPPDATA -ChildPath $psGetFolder | Join-Path -ChildPath NuGet.exe
+    }
+    if (-not (Test-Path -Path $nugetExe) -or (Get-Command -Name $nugetExe).Version -lt [version]"4.1.0")
+    {
+        $null = New-Item -Path (Split-Path -Path $nugetExe) -ItemType Directory -Force
+        Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/v8.0.1/nuget.exe -OutFile $nugetExe -UseBasicParsing
+    }
+}
+
 if ($Folder)
 {
     $null = New-Item -Path $Folder -ItemType Directory -Force
@@ -49,7 +67,7 @@ if ($Folder)
     try
     {
         # a folder does not check the key, but old versions of PowerShellGet want one anyway
-        Publish-Module -Path $modulePath -Repository $repository -NuGetApiKey "none" -Force
+        Publish-Module -Path $modulePath -Repository $repository -NuGetApiKey "none" -Force -ErrorAction Stop
     }
     finally
     {
@@ -81,5 +99,7 @@ if (Find-Module -Name CliScrollMenu -RequiredVersion $version -Repository PSGall
     return
 }
 
-Publish-Module -Path $modulePath -Repository PSGallery -NuGetApiKey $APIkey -Force
+# The $ErrorActionPreference above does not reach the functions in PowerShellGet. Without -ErrorAction Stop
+# a failed publish only writes its error and the script carries on as if it worked
+Publish-Module -Path $modulePath -Repository PSGallery -NuGetApiKey $APIkey -Force -ErrorAction Stop
 Write-Output "Published CliScrollMenu $version to the PowerShell Gallery"
