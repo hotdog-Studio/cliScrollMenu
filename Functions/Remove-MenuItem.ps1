@@ -39,7 +39,7 @@ BEGIN
 PROCESS
 {
     Write-Verbose "Getting menu: $MenuName"
-    $menuObject = Get-Menu -Name "$MenuName"
+    $menuObject = Find-Menu -Name "$MenuName"
     
     if ($menuObject)
     {
@@ -57,13 +57,8 @@ PROCESS
         
         if ($itemToRemove)
         {
-            $menuIndex = $script:Menus.IndexOf($menuObject)
-            Write-Verbose "Menu index: $menuIndex"
-            if ($menuIndex -ge 0)
-            {
-                $null = $script:Menus[$menuIndex].MenuItems.Remove($itemToRemove)
-                Write-Verbose "Successfully removed item: $ItemName"
-            }
+            $null = $menuObject.MenuItems.Remove($itemToRemove)
+            Write-Verbose "Successfully removed item: $ItemName"
         }
         else
         {

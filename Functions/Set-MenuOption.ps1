@@ -24,11 +24,15 @@
 .PARAMETER MenuNameColor
     The color for the menu name.
 .PARAMETER MaxWidth
-    The maximum width of the menu.
+    The maximum width of the menu. The menu is never wider than the window, use 0 to
+    always make it as wide as the window.
 .PARAMETER MaxHeight
-    The maximum height of the menu.
+    The maximum height of the menu. The menu is never higher than the window, use 0 to
+    always make it as high as the window.
 .EXAMPLE
-    Set-MenuOption -MenuFillChar "#" -MenuFillColor [ConsoleColor]::Blue
+    Set-MenuOption -MenuFillChar "#" -MenuFillColor Blue
+.EXAMPLE
+    Set-MenuOption -MaxWidth 0 -MaxHeight 0
 .NOTES
     NAME: Set-MenuOption
     KEYWORDS: General scripting Controller Menu
@@ -38,41 +42,44 @@ function Set-MenuOption
 [cmdletbinding()]
 Param
 (
+    [ValidateLength(1,1)]
     [string]
-    $MenuFillChar = "*"
+    $MenuFillChar
     ,
     [ConsoleColor]
-    $MenuFillColor = [consolecolor]::white
+    $MenuFillColor
     ,
     [string]
-    $Heading = "[Heading not set]"
+    $Heading
     ,
     [ConsoleColor]
-    $HeadingColor = [consolecolor]::white
+    $HeadingColor
     ,
     [string]
-    $SubHeading = "[SubHeading not set]"
+    $SubHeading
     ,
     [ConsoleColor]
-    $SubHeadingColor = [consolecolor]::white
+    $SubHeadingColor
     ,
     [string]
     $FooterText
     ,
     [ConsoleColor]
-    $FooterTextColor = [consolecolor]::white
+    $FooterTextColor
     ,
     [consolecolor]
-    $MenuItemColor = [consolecolor]::white
+    $MenuItemColor
     ,
     [consolecolor]
-    $MenuNameColor = [consolecolor]::white
+    $MenuNameColor
     ,
+    [ValidateRange(0, 10000)]
     [int]
-    $MaxWidth = 80
+    $MaxWidth
     ,
+    [ValidateRange(0, 10000)]
     [int]
-    $MaxHeight = 80
+    $MaxHeight
 )
 
 BEGIN
@@ -82,26 +89,11 @@ BEGIN
 
     foreach ($key in $PSBoundParameters.Keys)
     {
+        # -Verbose and the like are in PSBoundParameters as well, only take the menu options
+        if ($script:MenuOptions.PSObject.Properties.Name -notcontains $key) { continue }
+
         Write-Verbose -Message "$f -  Setting [$key] to value $($PSBoundParameters.$key)"
         $script:MenuOptions.$key = $PSBoundParameters.$key
-    }
-    
-    if ([string]::IsNullOrEmpty($script:MenuOptions.FooterText))
-    {        
-        
-        if ($IsLinux -eq $true -or $IsMacOS -eq $true)
-        {
-            $currentUser = $env:USER
-            if ([string]::IsNullOrWhiteSpace($currentUser))
-            {
-                $currentUser = $env:HOME
-            }
-            $script:MenuOptions.FooterText = "$(Get-date) - Running as $currentUser"
-        }
-        else 
-        {
-            $script:MenuOptions.FooterText = "$(Get-date) - Running as $([System.Security.Principal.WindowsIdentity]::GetCurrent().Name)"
-        }
     }
 }
 

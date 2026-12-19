@@ -2,38 +2,48 @@ function Show-ListMenu
 {
 <#
 .Synopsis
-    Display a menu from a list of strings and return the selected object.
+    Display a menu from a list and return what the user selected.
 
 .DESCRIPTION
-    Creates and displays a menu using a list of strings as menu items.
-    When the user selects an item, returns the object at that same position
-    from the objects array.
+    Creates and displays a one-off menu from a list. The list can be objects with a
+    DisplayName and a Value, in which case the Value of the selected item is returned.
+    It can also be a list of anything else (strings, files...), then the selected
+    object itself is returned.
+
+    Nothing is returned when the user presses escape, or selects an item with a
+    Value of $null.
 
 .PARAMETER MenuItems
-    Array of strings to display as menu options.
-
-.PARAMETER Objects
-    Array of objects corresponding to each menu item. The selected item's
-    return value will be the object at the same position as the selected string.
+    The list to choose from. Each entry can have these properties:
+        DisplayName          The text to show. Without it the object itself is shown.
+        Value                What to return when the entry is selected. Without it the
+                             object itself is returned.
+        DisableMultiSelect   Set to $true for entries that can not be toggled with -Multi,
+                             like a Cancel option.
 
 .PARAMETER MenuName
-    Optional name for this menu display. Defaults to "ListMenu".
+    Optional title for this menu. Defaults to "ListMenu".
 
 .PARAMETER Force
-    Passed through to Show-Menu to suppress confirmation prompts.
+    Not used, the entries of a list menu never ask for confirmation. It is still here
+    so scripts that pass it keep working.
 
 .PARAMETER LastResult
-    OPTIONAL. The result of the last executed menu item.
+    OPTIONAL. The result of the last executed menu item, it is shown under the menu.
 .PARAMETER Multi
-    OPTIONAL. If set, allows multiple selections in the menu.
+    OPTIONAL. If set, allows multiple selections in the menu. Space toggles an entry and
+    enter returns all the selected ones. If only one was selected you get just that one
+    back and not an array, wrap the call in @() if you always want an array.
 .EXAMPLE
     $items = @(
-        [pscustomobject]@{Name=""; DisplayName="Option 1"; Value=1; DisableMultiSelect=$false},
-        [pscustomobject]@{Name=""; DisplayName="Option 2"; Value=2; DisableMultiSelect=$false},
-        [pscustomobject]@{Name=""; DisplayName="Option 3"; Value=3; DisableMultiSelect=$false},
-        [pscustomobject]@{Name=""; DisplayName="Cancel"; Value=$null; DisableMultiSelect=$true}
+        [pscustomobject]@{ DisplayName = "Option 1"; Value = 1 },
+        [pscustomobject]@{ DisplayName = "Option 2"; Value = 2 },
+        [pscustomobject]@{ DisplayName = "Option 3"; Value = 3 },
+        [pscustomobject]@{ DisplayName = "Cancel"; Value = $null; DisableMultiSelect = $true }
     )
-    $selectedUser = Show-ListMenu -MenuItems $items
+    $selected = Show-ListMenu -MenuItems $items
+.EXAMPLE
+    $colour = Show-ListMenu -MenuItems "Red", "Green", "Blue" -MenuName "Pick a colour"
 
 .NOTES
     NAME: Show-ListMenu
@@ -43,6 +53,7 @@ function Show-ListMenu
     Param
     (
         [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
         [pscustomobject[]]
         $MenuItems
         ,
@@ -55,93 +66,44 @@ function Show-ListMenu
         [switch]
         $Multi
         ,
-        [pscustomobject]
-        $LastResult = @()
+        $LastResult
     )
 
-    # Create a temporary menu with the items
-    New-Menu -Name $MenuName -DisplayName $MenuName | Out-Null
-
-    # Build a hashtable to store object references by item name
-    $objectMap = @{}
-
-    # Create menu items dynamically
-    for ($i = 0; $i -lt $MenuItems.Count; $i++)
+    # Build a menu just for this list. It does not go in the list of menus, so there is
+    # nothing to clean up afterwards and the name cant clash with a real menu
+    $listItems = New-Object -TypeName System.Collections.ArrayList
+    foreach ($entry in $MenuItems)
     {
-        $itemName = "Item$i"
-        # Store the object reference
-        $objectMap[$itemName] = $MenuItems[$i].Value
-
-        # Create action that returns the item name so we can look up the object
-        $menuItem = New-MenuItem -Name $itemName -DisplayName $MenuItems[$i].DisplayName -DisableMultiSelect:$MenuItems[$i].DisableMultiSelect -DisableConfirm -Action {
-            #need to fix this again
-            param($menuItem)
-            $menuItem.Name
+        if ($entry -is [System.Collections.IDictionary]) {
+            $hasValue = $entry.Contains("Value")
+        } else {
+            $hasValue = $null -ne $entry.PSObject.Properties["Value"]
         }
 
-        Add-MenuItem -Menu $MenuName -MenuItem $menuItem
+        $displayName = $entry.DisplayName
+        if ($null -eq $displayName) { $displayName = "$entry" }
+
+        $listItem = [pscustomobject]@{
+            DisplayName        = $displayName
+            DisableMultiSelect = $entry.DisableMultiSelect -eq $true
+            Value              = if ($hasValue) { $entry.Value } else { $entry }
+        }
+        $listItems.Add($listItem) | Out-Null
     }
 
-    # Display menu and return the selected object
-    try
-    {
-        $result = $LastResult
-        while ($true)
-        {
-            $result = Show-Menu -MenuName $MenuName -Force:$Force -LastResult $result -Multi:$Multi
-
-            if ($result -is [PSCustomObject] -and $result.menu)
-            {
-                if ($result.menu -eq "back" -or $result.menu -eq "main") { break }
-                if ($result.menu -eq "exit") { exit }
-            }
-            elseif ($result -is [string] -and $objectMap.ContainsKey($result))
-            {
-                # Return the object at the selected index
-                $selectedObject = $objectMap[$result]
-                break
-            }
-            elseif ($result -is [array] -and $Multi)
-            {
-                $selectedObjects = @()
-                foreach ($itemName in $result)
-                {
-                    if ($objectMap.ContainsKey($itemName))
-                    {
-                        $selectedObjects += $objectMap[$itemName]
-                    }
-                }
-                if ($selectedObjects.Count -gt 0)
-                {
-                    $selectedObject = $selectedObjects
-                    break
-                }
-            }
-             else
-            {
-                Write-Warning "Unexpected menu result: $result"
-            }
-        }
-    }
-    finally
-    {
-        # Clean up: remove all menu items
-        foreach ($itemName in $objectMap.Keys)
-        {
-            Remove-MenuItem -MenuName $MenuName -ItemName $itemName -ErrorAction SilentlyContinue
-        }
-
-        # Delete the menu
-        $menuToRemove = $script:Menus | Where-Object { $_.Name -eq $MenuName }
-        if ($menuToRemove)
-        {
-            $null = $script:Menus.Remove($menuToRemove)
-        }
+    $listMenu = [pscustomobject]@{
+        Name        = $MenuName
+        DisplayName = $MenuName
+        IsMainMenu  = $false
+        MenuItems   = $listItems
     }
 
-    # Return the selected object
-    if ($selectedObject)
+    $selection = Select-MenuItem -Menu $listMenu -LastResult $LastResult -Multi:$Multi
+
+    foreach ($index in $selection.Picked)
     {
-        Write-Output $selectedObject
+        $value = $listItems[$index].Value
+        # the comma is there so a Value that is an array comes back as one thing
+        if ($null -ne $value) { ,$value }
     }
 }

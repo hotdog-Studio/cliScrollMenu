@@ -59,30 +59,26 @@ BEGIN
 PROCESS
 {
     Write-Verbose "getting menu"
-    $menuObject = Get-Menu -Name "$Menu"
-    
-    if ($menuObject)
-    {
-        write-verbose "found menu"
-        foreach ($Item in $menuObject.MenuItems)
-        {
-            if ($Item.Name -eq $MenuItem.Name)
-            {
-                Write-Error -Message "$f -  Duplicate MenuItem name detected in menu [$($menuObject.Name)]"
-                break
-            }
-        }
+    $menuObject = Find-Menu -Name "$Menu"
 
-        $menuIndex = $script:Menus.IndexOf($menuObject)
-        write-verbose "menuindex [$menuIndex]"
-        if ($menuIndex -ge 0)
+    if (-not $menuObject)
+    {
+        Write-Error -Message "$f -  Menu [$Menu] not found"
+        return
+    }
+
+    write-verbose "found menu"
+    foreach ($Item in $menuObject.MenuItems)
+    {
+        # items without a name are fine, there can be as many of those as you like
+        if ($MenuItem.Name -and $Item.Name -eq $MenuItem.Name)
         {
-            $null = $script:Menus[$menuIndex].MenuItems.Add($MenuItem)
+            Write-Error -Message "$f -  Duplicate MenuItem name detected in menu [$($menuObject.Name)]"
+            return
         }
     }
-    else {
-        Write-Verbose "no menuobject"
-    } 
+
+    $null = $menuObject.MenuItems.Add($MenuItem)
 }
 
 END
