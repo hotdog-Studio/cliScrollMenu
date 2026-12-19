@@ -1,10 +1,11 @@
-﻿@{
+@{
 
 # Script module or binary module file associated with this manifest.
 RootModule = 'CliScrollMenu.psm1'
 
-# Version number of this module.
-ModuleVersion = '1.0.1'
+# Version number of this module. 0.0.0 is a placeholder, the build puts the real
+# version in the copy that gets published (build.ps1 -Version)
+ModuleVersion = '0.0.0'
 
 # Supported PSEditions
 # CompatiblePSEditions = @()
@@ -25,7 +26,7 @@ Copyright = '(c) 2015 Tore Groneng @toregroneng tore.groneng@gmail.com - 2026 Th
 Description = 'Easily build and edit CLI menus in Powershell'
 
 # Minimum version of the PowerShell engine required by this module
-PowerShellVersion = '4.0'
+PowerShellVersion = '5.1'
 
 # Name of the PowerShell host required by this module
 # PowerShellHostName = ''
@@ -55,13 +56,13 @@ ScriptsToProcess = @()
 TypesToProcess = @()
 
 # Format files (.ps1xml) to be loaded when importing this module
-FormatsToProcess = @("Formats\Format.xml")
+FormatsToProcess = @()
 
 # Modules to import as nested modules of the module specified in RootModule/ModuleToProcess
 NestedModules = @()
 
 # Functions to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no functions to export.
-FunctionsToExport = @("Add-BuiltInMenuItem","Add-MenuItem","Get-BuiltInMenuItem","Get-BuiltInMenuItems","Get-Menu","Get-MenuItem","Get-MenuOption","New-Menu","New-MenuItem","Remove-MenuItem","Set-MenuOption","Show-ListMenu","Show-Menu","Show-SubMenu")
+FunctionsToExport = @("Add-BuiltInMenuItem","Add-MenuItem","Get-BuiltInMenuItem","Get-BuiltInMenuItems","Get-Menu","Get-MenuItem","Get-MenuOption","Invoke-MenuCommand","New-Menu","New-MenuItem","Remove-MenuItem","Set-MenuOption","Show-ListMenu","Show-Menu","Show-SubMenu")
 
 # Cmdlets to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no cmdlets to export.
 CmdletsToExport = @()
@@ -93,7 +94,7 @@ PrivateData = @{
         # LicenseUri = ''
 
         # A URL to the main website for this project.
-        ProjectUri = 'https://github.com/thomassouthcott/cliScrollMenu'
+        ProjectUri = 'https://github.com/hotdog-Studio/cliScrollMenu'
 
         # A URL to an icon representing this module.
         # IconUri = ''

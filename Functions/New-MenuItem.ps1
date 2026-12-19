@@ -56,10 +56,10 @@ function New-MenuItem
            Action = { Show-Command -Name Unlock-UserObject }
            DisableConfirm = $true
        }
-   C:> $item = New-MenuItem $newMenuItem
+   C:> $item = New-MenuItem @newMenuItem
    C:> $item | Add-MenuItem -Menu Main
 
-   This will create a new Sub-Menu and add the UnlockUser Menu-Item to it using the pipeline.
+   This will create a new main Menu and add the UnlockUser Menu-Item to it using the pipeline.
 .NOTES
    NAME: New-MenuItem
    AUTHOR: Tore Groneng @toregroneng tore.groneng@gmail.com
@@ -111,28 +111,34 @@ PROCESS
         Description = "$Description"
         Action = $Action
         ConfirmBeforeInvoke = -not $DisableConfirm
-        DisableMultiSelect = $DisableMultiSelect
+        DisableMultiSelect = [bool]$DisableMultiSelect
     }
 
     if ($PSBoundParameters.ContainsKey("MenuName"))
     {
-        $MenuObject = Get-Menu -Name $MenuName
+        $MenuObject = Find-Menu -Name $MenuName
+        if (-not $MenuObject)
+        {
+            Write-Error -Message "$f -  Menu [$MenuName] not found"
+            return
+        }
     }
 
-    if ($PSBoundParameters.ContainsKey("MenuObject") -or $MenuObject)
+    if ($MenuObject)
     {
-        $menuIndex = $script:Menus.IndexOf($MenuObject)
-        $null = $script:Menus[$menuIndex].MenuItems.Add($menuItem)
+        # IndexOf is -1 for anything that is not one of our menus, and [-1] is the last
+        # menu in the list, so check or the item ends up in the wrong menu
+        if ($script:Menus.IndexOf($MenuObject) -lt 0)
+        {
+            Write-Error -Message "$f -  MenuObject is not a menu. Use the output of New-Menu or Get-Menu"
+            return
+        }
+
+        Add-MenuItem -Menu $MenuObject.Name -MenuItem $menuItem
+        # Add-MenuItem has already said why if it did not get added
+        if (-not $MenuObject.MenuItems.Contains($menuItem)) { return }
     }
 
-    #
-
-    #if ($menuIndex -eq -1)
-    #{
-    #    throw "$f - Error, unable to find menu"
-    #}
-
-    #
     $menuItem
 }
 

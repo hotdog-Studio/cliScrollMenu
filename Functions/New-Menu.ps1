@@ -6,7 +6,8 @@ function New-Menu
 .DESCRIPTION
    You can create as many menus you like, however you may only have one main Menu. The Menu must
    have a name, hence the Name parameter is Mandatory. The first Menu you create will become
-   the main Menu even if you do not specify the IsMainMenu switch.
+   the main Menu even if you do not specify the IsMainMenu switch. Two Menus can not have the
+   same name.
 .PARAMETER Name
    Normally you would like to specify a name without space and Camel-case the name.
 .EXAMPLE
@@ -51,22 +52,25 @@ BEGIN
 
 PROCESS
 {
+    if (Find-Menu -Name $Name)
+    {
+        Write-Error -Message "$f -  There already is a menu with the name [$Name]"
+        return
+    }
+
     $newMenu = [PSCustomObject]@{
         Name = "$Name"
         DisplayName = "$DisplayName"
-        IsMainMenu = $IsMainMenu
+        IsMainMenu = [bool]$IsMainMenu
         MenuItems = New-Object -TypeName System.Collections.ArrayList
     }
 
     $currentMainMenu = Get-Menu -MainMenu
 
-    if ($PSBoundParameters.ContainsKey("IsMainMenu"))
-    {        
-        if ($currentMainMenu)
-        {
-            Write-Error -Message "$f -  You can only have one Main Menu. Currently [$($currentMainMenu.Name)] is your main menu"    
-            break        
-        }      
+    if ($IsMainMenu -and $currentMainMenu)
+    {
+        Write-Error -Message "$f -  You can only have one Main Menu. Currently [$($currentMainMenu.Name)] is your main menu"
+        return
     }
 
     if (-not $currentMainMenu)

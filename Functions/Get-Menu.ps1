@@ -1,20 +1,3 @@
-$script:Menus = New-Object -TypeName System.Collections.ArrayList
-
-$script:MenuOptions = [pscustomobject]@{
-    MenuFillChar    = "*"
-    MenuFillColor   = [consolecolor]::White
-    Heading         = "" 
-    HeadingColor    = [consolecolor]::White
-    SubHeading      = ""
-    SubHeadingColor = [consolecolor]::White
-    FooterText      = ""
-    FooterTextColor = [consolecolor]::White
-    MenuItemColor   = [consolecolor]::White
-    MenuNameColor   = [consolecolor]::White
-    MaxWidth        = 80
-    MaxHeight       = 80
-}
-
 function Get-Menu
 {
 <#
@@ -81,7 +64,13 @@ PROCESS
 
     if ($PSBoundParameters.ContainsKey("Name"))
     {
-        $script:Menus.Where({$_.Name -like "$Name"})
+        # try the name as it is first, a name can have [ ] or * in it
+        $found = $script:Menus.Where({$_.Name -eq "$Name"})
+        if ($found.Count -eq 0)
+        {
+            $found = $script:Menus.Where({$_.Name -like "$Name"})
+        }
+        $found
     }
     
     if($PSCmdLet.ParameterSetName -eq "none")
