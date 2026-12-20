@@ -69,6 +69,8 @@ if ($Version)
     Write-Verbose -Message "$f - Setting version to $Version"
     $manifest = Get-Content -Path $manifestPath -Raw
     $manifest = $manifest -replace "ModuleVersion = '[^']*'", "ModuleVersion = '$Version'"
+    # the Gallery shows the release notes, so point them at the GitHub release of this version
+    $manifest = $manifest -replace "(ReleaseNotes = '[^']*/releases)'", "`$1/tag/v$Version'"
     Set-Content -Path $manifestPath -Value $manifest -Encoding UTF8 -NoNewline
 }
 

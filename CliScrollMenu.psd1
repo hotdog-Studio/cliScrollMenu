@@ -91,7 +91,7 @@ PrivateData = @{
         Tags = @("Menu","Cli","Sub-Menu","Main-Menu","Show-Command","Console","Menus","User")
 
         # A URL to the license for this module.
-        # LicenseUri = ''
+        LicenseUri = 'https://github.com/hotdog-Studio/cliScrollMenu/blob/main/LICENSE'
 
         # A URL to the main website for this project.
         ProjectUri = 'https://github.com/hotdog-Studio/cliScrollMenu'
@@ -99,8 +99,9 @@ PrivateData = @{
         # A URL to an icon representing this module.
         # IconUri = ''
 
-        # ReleaseNotes of this module
-        # ReleaseNotes = ''
+        # ReleaseNotes of this module. The build makes this the address of the release of
+        # the version it builds (build.ps1 -Version)
+        ReleaseNotes = 'https://github.com/hotdog-Studio/cliScrollMenu/releases'
 
         # Prerelease string of this module
         # Prerelease = ''
