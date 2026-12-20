@@ -10,16 +10,19 @@
 // Tags are the source of truth. The manifest in git keeps 0.0.0, the build stamps the real number into the
 // staged copy and nothing is written back to the repo.
 //
-// RELEASE: the git tag FIRST (a number is consumed only once its tag exists), then the Gallery. A Gallery
-// version can never be replaced, so a failure after the tag is a hard failure that leaves a gap. A rebuild of
-// the tagged commit finds the tag on HEAD and carries on, and publish.ps1 skips a version that is already out.
+// RELEASE: the git tag FIRST (a number is consumed only once its tag exists), then the Gallery, then the
+// GitHub release of the tag. A Gallery version can never be replaced, so a failure after the tag is a hard
+// failure that leaves a gap. A rebuild of the tagged commit finds the tag on HEAD and carries on, publish.ps1
+// skips a version that is already out and Scripts/github-release.ps1 a release that is already there.
 //
 // Credentials: Secret text `psgallery-api-key` (the Gallery API key, they expire after a year at most) and
 // Secret text `ntfy-ci-token`, the ntfy access token (shared with the other jobs). The tag is pushed with
 // the job's own checkout credential.
-// Jenkins globals (both optional): CLISCROLLMENU_GIT_CREDENTIALS_ID, used when the pipeline can not see the
+// Jenkins globals (all optional): CLISCROLLMENU_GIT_CREDENTIALS_ID, used when the pipeline can not see the
 // checkout credential. CLISCROLLMENU_NTFY_URL, the ntfy topic address a failed or fixed build is announced
-// to (none are sent when unset).
+// to (none are sent when unset). CLISCROLLMENU_GITHUB_CREDENTIALS_ID, the Jenkins credential (Username with
+// password: a GitHub user and a token that may write releases of the repository) the GitHub release is made
+// with (none is made when unset).
 
 // Push the build outcome to the ntfy topic in CLISCROLLMENU_NTFY_URL. A missing URL or credential is a log
 // line, never a failed build. Only failures/aborts and the first green after a failure notify, so a healthy
@@ -43,6 +46,37 @@ def notifyNtfy() {
         }
     } catch (ignored) {
         echo 'ntfy: credential ntfy-ci-token not configured, build notification skipped'
+    }
+}
+
+// The GitHub release of the tag, made by Scripts/github-release.ps1 on the agent the caller holds: a link to
+// the version on the Gallery and the package as a download. It is the notice of a release and not the release,
+// that is the tag and the Gallery version. So an unset global or a credential that GitHub refuses is a log
+// line, anything else that goes wrong makes the build UNSTABLE, and neither takes anything back. A rebuild of
+// the tagged commit makes the release then. The token reaches the script as the environment variable
+// GITHUB_TOKEN only.
+def githubRelease(version) {
+    def cred = env.CLISCROLLMENU_GITHUB_CREDENTIALS_ID
+    if (!cred) {
+        echo 'GitHub release skipped: the Jenkins global CLISCROLLMENU_GITHUB_CREDENTIALS_ID is not set'
+        return
+    }
+    def status = null
+    try {
+        withCredentials([usernamePassword(credentialsId: cred, usernameVariable: 'GITHUB_USER', passwordVariable: 'GITHUB_TOKEN')]) {
+            status = powershell(returnStatus: true, script: ".\\Scripts\\github-release.ps1 -Version ${version}; exit \$LASTEXITCODE")
+        }
+    } catch (e) {
+        // a stop by a person or by the timeout goes on as a stop
+        if (e instanceof org.jenkinsci.plugins.workflow.steps.FlowInterruptedException) { throw e }
+        echo "GitHub release skipped: the Jenkins credential '${cred}' can not be used (${e})"
+        return
+    }
+    if (status == 3) {
+        echo "GitHub release skipped: GitHub refused the credential '${cred}'"
+    } else if (status != 0) {
+        currentBuild.result = 'UNSTABLE'
+        echo "GitHub release of v${version} failed (exit ${status}, the console says why): the tag and the Gallery version are there, build this commit again to make it"
     }
 }
 
@@ -89,7 +123,7 @@ node {
                     junit testResults: 'results/pester.xml', skipPublishingChecks: true, allowEmptyResults: true
                 }
                 powershell '.\\publish.ps1 -Folder Release\\trial'
-                stash name: 'module', includes: 'Release/CliScrollMenu/**, publish.ps1'
+                stash name: 'module', includes: 'Release/CliScrollMenu/**, Release/trial/*.nupkg, publish.ps1, Scripts/github-release.ps1'
             }
         }
     }
@@ -126,6 +160,7 @@ node {
                     withCredentials([string(credentialsId: 'psgallery-api-key', variable: 'PSGALLERY_API_KEY')]) {
                         powershell '.\\publish.ps1'
                     }
+                    githubRelease(version)
                 }
             }
             echo "released v${version}: git tag v${version}, PowerShell Gallery CliScrollMenu ${version}"
