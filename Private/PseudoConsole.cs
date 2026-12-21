@@ -184,6 +184,9 @@ namespace CliScrollMenu
         private bool disposed;
 
         private FileStream input;
+        // One encoder for everything that gets typed. A character outside the first 65536
+        // comes from the keyboard as two halves, and the first has to wait for the second
+        private readonly Encoder encoder = Encoding.UTF8.GetEncoder();
         private FileStream output;
         private Thread reader;
         private Thread watcher;
@@ -291,10 +294,12 @@ namespace CliScrollMenu
                 return;
             }
 
-            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            char[] chars = text.ToCharArray();
+            byte[] bytes = new byte[Encoding.UTF8.GetMaxByteCount(chars.Length)];
+            int count = encoder.GetBytes(chars, 0, chars.Length, bytes, 0, false);
             try
             {
-                input.Write(bytes, 0, bytes.Length);
+                input.Write(bytes, 0, count);
                 input.Flush();
             }
             catch (IOException)

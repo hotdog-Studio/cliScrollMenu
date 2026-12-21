@@ -118,6 +118,19 @@ Describe "A command on a pseudo console" -Skip:($env:OS -ne "Windows_NT") {
         $terminal.Screen.GetText() | Should -Contain "key=UpArrow"
     }
 
+    It "keeps a character whole that is typed as two halves" {
+        # a character outside the first 65536 comes from the keyboard as 2 keys
+        $terminal = Start-Terminal -Command "`$s = Read-Host 'face'; (`$s.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]`$_ }) -join '+'"
+
+        Wait-TerminalText $terminal "face:" | Should -BeTrue
+        $terminal.Console.Write([string][char]0xD83D)
+        $terminal.Console.Write([string][char]0xDE00)
+        $terminal.Console.Write("`r")
+
+        Wait-TerminalEnd $terminal | Should -BeTrue
+        $terminal.Screen.GetText() | Should -Contain "D83D+DE00"
+    }
+
     It "interrupts the command with ctrl+c" {
         $terminal = Start-Terminal -Command "ping -n 120 127.0.0.1"
 
