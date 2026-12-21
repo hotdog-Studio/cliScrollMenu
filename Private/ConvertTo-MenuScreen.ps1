@@ -1,6 +1,9 @@
 # Turns the rows of a frame into one string, with the colours and the cursor moves in it
 # as escape codes, so the whole screen can be written in one go. One write for a frame
 # is a lot quicker than a Write-Host for every row
+#
+# CursorRow and CursorColumn are for a frame with something in it that waits for typing.
+# The cursor is shown there then, counted in cells of the window from 1
 function ConvertTo-MenuScreen
 {
     Param(
@@ -9,7 +12,9 @@ function ConvertTo-MenuScreen
         [string]$Status,
         [int]$Width,
         [int]$WindowWidth,
-        [switch]$ClearBelow
+        [switch]$ClearBelow,
+        [int]$CursorRow,
+        [int]$CursorColumn
     )
 
     $esc = [char]27
@@ -34,6 +39,11 @@ function ConvertTo-MenuScreen
     # hide the cursor, go to the top left of the window and draw over whatever is there
     $screen = "$esc[?25l$esc[H" + ($rows -join "`r`n")
     if ($ClearBelow) { $screen += "$esc[J" }
+
+    if ($CursorRow -gt 0 -and $CursorColumn -gt 0)
+    {
+        return $screen + "$esc[$CursorRow;${CursorColumn}H$esc[?25h"
+    }
 
     # leave the cursor on the row under the menu, prompts and anything an action prints go there
     $screen + "$esc[$($rows.Count + 1);1H"
