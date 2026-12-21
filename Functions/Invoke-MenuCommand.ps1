@@ -2,18 +2,29 @@ function Invoke-MenuCommand
 {
 <#
 .Synopsis
-    Run a command and show what it prints inside the menu frame.
+    Run a command inside the menu frame, where it can be watched and typed to.
 .DESCRIPTION
-    Runs a command in a PowerShell process of its own and shows its output where the
-    menu items normally are. The output can be scrolled with the arrow keys, also while
-    the command is still running.
+    Runs a command in a PowerShell process of its own, in a terminal that is drawn where
+    the menu items normally are. The command has the keyboard for as long as it runs, so
+    it can ask a question, wait for a key or show a menu of its own.
 
-    Ctrl+C stops the command and the programs it started, and not your script. When the
-    command has finished or was stopped, its output stays on screen until enter is pressed.
+    While the command runs:
+        Shift+Page Up, Shift+Page Down    scroll back and forward through what it printed
+        Ctrl+C                            goes to the command, like every other key.
+                                          A second one within 2 seconds ends the command
+                                          and the programs it started
+    Ctrl+C never stops your script. When the command has finished or was stopped, what it
+    printed stays on screen. The arrow keys, Page Up, Page Down, Home and End scroll then,
+    and Enter goes back.
 
     The command can be anything that can be typed at the prompt: a program, a cmdlet or a
     script. Because it runs in a new process it does not see the variables and functions
-    of your script, and it can not ask the user for input.
+    of your script.
+
+    The terminal needs Windows 10 version 1809 or later and a console that understands
+    escape codes. Where there is none, or with -NoInput, the command runs without a
+    keyboard: its output is shown and can be scrolled with the arrow keys while it runs,
+    one Ctrl+C stops it, and a command that asks for input is told there is none.
 .PARAMETER Command
     The command to run, as text or as a script block.
 .PARAMETER Title
@@ -21,8 +32,16 @@ function Invoke-MenuCommand
 .PARAMETER PassThru
     Return an object with the Output, the ExitCode and if the command was Stopped.
     Without it nothing is returned.
+.PARAMETER NoInput
+    Run the command without a keyboard and without a terminal. The Output that -PassThru
+    returns is then exactly the lines the command printed, which is what you want when a
+    script has to read it.
 .EXAMPLE
     Invoke-MenuCommand -Command "ping -n 10 localhost"
+.EXAMPLE
+    Invoke-MenuCommand -Command { $name = Read-Host "Who is there"; "Hello $name" }
+.EXAMPLE
+    $result = Invoke-MenuCommand -Command "git status --porcelain" -NoInput -PassThru
 .EXAMPLE
     New-MenuItem -Name Pull -DisplayName "Update the repo" -DisableConfirm -MenuName Main -Action {
         Invoke-MenuCommand -Command { git pull } -Title "git pull"
@@ -43,10 +62,24 @@ function Invoke-MenuCommand
         ,
         [switch]
         $PassThru
+        ,
+        [switch]
+        $NoInput
     )
 
     $esc = [char]27
     if (-not $Title) { $Title = ($Command -replace '\s+', ' ').Trim() }
+
+    if (-not $NoInput -and (Test-MenuTerminalAvailable))
+    {
+        $result = Show-MenuTerminal -Command $Command -Title $Title
+        if ($result)
+        {
+            if ($PassThru) { $result }
+            return
+        }
+        # the terminal did not start, so the command has not run yet. Run it the other way
+    }
 
     $lines = New-Object System.Collections.ArrayList
     # a command that never stops printing should not eat all the memory, the oldest lines go first

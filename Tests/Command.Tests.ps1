@@ -73,6 +73,9 @@ Describe "Invoke-MenuCommand" {
         $script:ctrlC = New-Object System.Collections.ArrayList
         $script:stopped = 0
 
+        # These are the tests for a command that is run without a keyboard. The ones for a
+        # command in a terminal are in Terminal.Tests.ps1
+        Mock -ModuleName CliScrollMenu Test-MenuTerminalAvailable { $false }
         Mock -ModuleName CliScrollMenu Start-MenuProcess {
             $script:started.Add($Command) | Out-Null
             [pscustomobject]@{ ExitCode = 0 }
