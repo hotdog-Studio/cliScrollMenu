@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace CliScrollMenu
 {
     // The screen of a terminal, kept in memory. A program that runs on a pseudo console sends
     // text and escape codes. Feed takes those and this class keeps track of what the screen
-    // looks like because of them: the characters, the cursor, and the rows that scrolled off
-    // the top (the history). Nothing in here touches the real console.
+    // looks like because of them: the characters, their colours, the cursor, and the rows that
+    // scrolled off the top (the history). Nothing in here touches the real console.
     //
     // It knows the escape codes that console programs and the common terminal programs use.
     // One it does not know is read to its end and then dropped, so it never ends up on
@@ -17,16 +18,21 @@ namespace CliScrollMenu
     // itself is line number HistoryCount.
     public sealed class TerminalScreen
     {
-        // How a cell is drawn, apart from its text
+        // How a cell is drawn, apart from its text. A colour is -1 for the default one, 0 to 255
+        // for one of the 256 colours, and RgbColor plus the rgb value for one given as rgb
         private struct Look
         {
             public int Fore;
             public int Back;
+            public bool Bold;
+            public bool Underline;
+            public bool Inverse;
         }
 
         private sealed class Row
         {
-            // null is a cell nothing was written in
+            // null is a cell nothing was written in. An empty string is the second half of a
+            // character that is 2 cells wide, the character itself is in the cell before it
             public string[] Text;
             public Look[] Looks;
             // the text ran on into the next row because this one was full
@@ -60,6 +66,7 @@ namespace CliScrollMenu
         }
 
         private const int DefaultColor = -1;
+        private const int RgbColor = 0x1000000;
         private const char Esc = (char)27;
 
         private int columns;
@@ -216,6 +223,249 @@ namespace CliScrollMenu
                 }
             }
             return text.ToString().TrimEnd();
+        }
+
+        // The line as it has to be drawn: exactly as wide as the screen, with the escape codes for
+        // its colours in it and all of them switched off again at the end. defaultColor is the
+        // code for text the program gave no colour. A line that is not there is an empty row
+        public string GetLineAnsi(int index, string defaultColor)
+        {
+            Row row = RowAt(index);
+            StringBuilder text = new StringBuilder();
+            Look last = PlainLook();
+
+            for (int c = 0; c < columns; c++)
+            {
+                string cell = null;
+                Look cellLook = PlainLook();
+                // a row of the history can be from before a resize and have another width
+                if (row != null && c < row.Text.Length)
+                {
+                    cell = row.Text[c];
+                    cellLook = row.Looks[c];
+                }
+
+                if (cell != null && cell.Length == 0)
+                {
+                    if (c > 0)
+                    {
+                        // the wide character in the cell before this one filled it already
+                        continue;
+                    }
+                    cell = null;
+                }
+                if (c == columns - 1 && IsWide(row, c))
+                {
+                    // half of it would stick out of the row
+                    cell = null;
+                }
+
+                if (c == 0 || !SameLook(cellLook, last))
+                {
+                    AppendLook(text, cellLook, defaultColor);
+                    last = cellLook;
+                }
+                text.Append(cell == null ? " " : cell);
+            }
+
+            text.Append(Esc).Append("[0m");
+            return text.ToString();
+        }
+
+        // Everything the program left behind as plain text, the history first and then the
+        // normal screen. A row that ran on into the next one is one line again. Spaces at the
+        // end of a line and empty lines at the end are left out
+        public string[] GetText()
+        {
+            Row[] last = alternate ? normalScreen : screen;
+            List<string> lines = new List<string>();
+            StringBuilder line = new StringBuilder();
+
+            for (int i = 0; i < historyCount + last.Length; i++)
+            {
+                Row row = i < historyCount ? history[(historyStart + i) % maxHistory] : last[i - historyCount];
+
+                int end = row.Text.Length;
+                while (end > 0 && row.Text[end - 1] == null)
+                {
+                    end--;
+                }
+                for (int c = 0; c < end; c++)
+                {
+                    line.Append(row.Text[c] == null ? " " : row.Text[c]);
+                }
+
+                if (!row.Wrapped)
+                {
+                    lines.Add(line.ToString().TrimEnd());
+                    line.Length = 0;
+                }
+            }
+            if (line.Length > 0)
+            {
+                lines.Add(line.ToString().TrimEnd());
+            }
+
+            while (lines.Count > 0 && lines[lines.Count - 1].Length == 0)
+            {
+                lines.RemoveAt(lines.Count - 1);
+            }
+            return lines.ToArray();
+        }
+
+        // Gives the screen another size. Rows are cut off or filled up on the right. With fewer
+        // rows the top ones go to the history until the row with the cursor fits, more rows
+        // are added empty at the bottom
+        public void Resize(int newColumns, int newRows)
+        {
+            newColumns = Math.Max(1, newColumns);
+            newRows = Math.Max(1, newRows);
+            if (newColumns == columns && newRows == rows)
+            {
+                return;
+            }
+
+            int drop = Math.Max(0, cursorRow - (newRows - 1));
+            if (!alternate)
+            {
+                for (int r = 0; r < drop; r++)
+                {
+                    AddToHistory(screen[r]);
+                }
+            }
+            screen = Fit(screen, drop, newColumns, newRows);
+            if (normalScreen != null)
+            {
+                normalScreen = Fit(normalScreen, 0, newColumns, newRows);
+            }
+
+            columns = newColumns;
+            rows = newRows;
+            scrollTop = 0;
+            scrollBottom = rows - 1;
+            MoveTo(cursorRow - drop, cursorColumn);
+            savedRow = Math.Min(savedRow, rows - 1);
+            savedColumn = Math.Min(savedColumn, columns - 1);
+        }
+
+        // The rows of a screen from row skip on, made to fit another size
+        private static Row[] Fit(Row[] from, int skip, int newColumns, int newRows)
+        {
+            Row[] made = new Row[newRows];
+            for (int r = 0; r < newRows; r++)
+            {
+                Row row = new Row(newColumns, PlainLook());
+                if (r + skip < from.Length)
+                {
+                    Row old = from[r + skip];
+                    int keep = Math.Min(newColumns, old.Text.Length);
+                    Array.Copy(old.Text, row.Text, keep);
+                    Array.Copy(old.Looks, row.Looks, keep);
+                    row.Wrapped = old.Wrapped;
+
+                    // a wide character that got cut in half goes altogether
+                    if (keep < old.Text.Length && old.Text[keep] != null && old.Text[keep].Length == 0)
+                    {
+                        row.Text[keep - 1] = null;
+                    }
+                }
+                made[r] = row;
+            }
+            return made;
+        }
+
+        private static bool SameLook(Look a, Look b)
+        {
+            return a.Fore == b.Fore && a.Back == b.Back && a.Bold == b.Bold && a.Underline == b.Underline && a.Inverse == b.Inverse;
+        }
+
+        // The escape codes that make text look like this. Everything is switched off first, so
+        // nothing of the cell before it is left over
+        private static void AppendLook(StringBuilder text, Look look, string defaultColor)
+        {
+            text.Append(Esc).Append("[0m");
+            if (look.Fore == DefaultColor)
+            {
+                text.Append(defaultColor);
+            }
+            else
+            {
+                AppendColor(text, look.Fore, 30, 90, 38);
+            }
+            if (look.Back != DefaultColor)
+            {
+                AppendColor(text, look.Back, 40, 100, 48);
+            }
+            if (look.Bold)
+            {
+                text.Append(Esc).Append("[1m");
+            }
+            if (look.Underline)
+            {
+                text.Append(Esc).Append("[4m");
+            }
+            if (look.Inverse)
+            {
+                text.Append(Esc).Append("[7m");
+            }
+        }
+
+        // normal, bright and extended are the numbers the code starts at for text (30, 90, 38)
+        // or for the background (40, 100, 48)
+        private static void AppendColor(StringBuilder text, int color, int normal, int bright, int extended)
+        {
+            text.Append(Esc).Append('[');
+            if (color >= RgbColor)
+            {
+                text.Append(extended).Append(";2;").Append((color >> 16) & 255).Append(';').Append((color >> 8) & 255).Append(';').Append(color & 255);
+            }
+            else if (color < 8)
+            {
+                text.Append(normal + color);
+            }
+            else if (color < 16)
+            {
+                text.Append(bright + color - 8);
+            }
+            else
+            {
+                text.Append(extended).Append(";5;").Append(color);
+            }
+            text.Append('m');
+        }
+
+        // True when the cell holds a character that also fills the cell after it
+        private static bool IsWide(Row row, int column)
+        {
+            return row != null && column + 1 < row.Text.Length && row.Text[column] != null && row.Text[column].Length > 0
+                && row.Text[column + 1] != null && row.Text[column + 1].Length == 0;
+        }
+
+        // How many cells a character takes: 2 for the wide ones (CJK, most emoji), 0 for one that
+        // is drawn on top of the character before it, 1 for all the others
+        private static int WidthOf(string text)
+        {
+            if (text.Length == 1 && text[0] < (char)0x300)
+            {
+                return 1;
+            }
+
+            UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(text, 0);
+            if (category == UnicodeCategory.NonSpacingMark || category == UnicodeCategory.EnclosingMark || category == UnicodeCategory.Format)
+            {
+                return 0;
+            }
+
+            int code = char.ConvertToUtf32(text, 0);
+            if ((code >= 0x1100 && code <= 0x115F) || (code >= 0x2E80 && code <= 0xA4CF && code != 0x303F)
+                || (code >= 0xAC00 && code <= 0xD7A3) || (code >= 0xF900 && code <= 0xFAFF)
+                || (code >= 0xFE30 && code <= 0xFE4F) || (code >= 0xFF00 && code <= 0xFF60)
+                || (code >= 0xFFE0 && code <= 0xFFE6) || (code >= 0x1F300 && code <= 0x1F64F)
+                || (code >= 0x1F900 && code <= 0x1F9FF) || (code >= 0x20000 && code <= 0x3FFFD))
+            {
+                return 2;
+            }
+            return 1;
         }
 
         private static Look PlainLook()
@@ -558,6 +808,9 @@ namespace CliScrollMenu
                 case 'u':
                     RestoreCursor();
                     break;
+                case 'm':
+                    SetLook(numbers);
+                    break;
                 case 'n':
                     if (numbers[0] == 6)
                     {
@@ -576,6 +829,101 @@ namespace CliScrollMenu
                     }
                     break;
             }
+        }
+
+        // Colours and attributes for the text that comes next
+        private void SetLook(List<int> numbers)
+        {
+            for (int i = 0; i < numbers.Count; i++)
+            {
+                int n = numbers[i];
+                if (n == 0)
+                {
+                    look = PlainLook();
+                }
+                else if (n == 1)
+                {
+                    look.Bold = true;
+                }
+                else if (n == 4)
+                {
+                    look.Underline = true;
+                }
+                else if (n == 7)
+                {
+                    look.Inverse = true;
+                }
+                else if (n == 22)
+                {
+                    look.Bold = false;
+                }
+                else if (n == 24)
+                {
+                    look.Underline = false;
+                }
+                else if (n == 27)
+                {
+                    look.Inverse = false;
+                }
+                else if (n >= 30 && n <= 37)
+                {
+                    look.Fore = n - 30;
+                }
+                else if (n == 39)
+                {
+                    look.Fore = DefaultColor;
+                }
+                else if (n >= 40 && n <= 47)
+                {
+                    look.Back = n - 40;
+                }
+                else if (n == 49)
+                {
+                    look.Back = DefaultColor;
+                }
+                else if (n >= 90 && n <= 97)
+                {
+                    look.Fore = n - 90 + 8;
+                }
+                else if (n >= 100 && n <= 107)
+                {
+                    look.Back = n - 100 + 8;
+                }
+                else if (n == 38 || n == 48 || n == 58)
+                {
+                    // one of the 256 colours (5;n) or an rgb colour (2;r;g;b) follows. 58 is the
+                    // colour of the underline, that one is read and not used
+                    int color;
+                    int used = ExtendedColor(numbers, i + 1, out color);
+                    if (used > 0 && n == 38)
+                    {
+                        look.Fore = color;
+                    }
+                    else if (used > 0 && n == 48)
+                    {
+                        look.Back = color;
+                    }
+                    i += used;
+                }
+            }
+        }
+
+        // Reads the colour that starts at a number of the code. Returns how many numbers it took,
+        // 0 when there is no colour there
+        private static int ExtendedColor(List<int> numbers, int at, out int color)
+        {
+            color = DefaultColor;
+            if (at + 1 < numbers.Count && numbers[at] == 5)
+            {
+                color = Math.Min(255, numbers[at + 1]);
+                return 2;
+            }
+            if (at + 3 < numbers.Count && numbers[at] == 2)
+            {
+                color = RgbColor + ((numbers[at + 1] & 255) << 16) + ((numbers[at + 2] & 255) << 8) + (numbers[at + 3] & 255);
+                return 4;
+            }
+            return 0;
         }
 
         private void SetMode(int mode, bool on)
@@ -654,15 +1002,48 @@ namespace CliScrollMenu
             wrapPending = false;
         }
 
+        // What an empty cell looks like. It gets the background of the moment, so a program can
+        // colour a row by erasing it
+        private Look BlankLook()
+        {
+            Look blank = PlainLook();
+            blank.Back = look.Back;
+            return blank;
+        }
+
+        // Before a cell gets something else in it: when it is one half of a wide character the
+        // other half has to go too, or half a character stays behind
+        private void ClearWide(Row row, int column)
+        {
+            if (column < 0 || column >= columns || row.Text[column] == null)
+            {
+                return;
+            }
+            if (row.Text[column].Length == 0)
+            {
+                if (column > 0)
+                {
+                    row.Text[column - 1] = null;
+                }
+            }
+            else if (IsWide(row, column))
+            {
+                row.Text[column + 1] = null;
+            }
+        }
+
         // Empties the cells from first to last of a row
         private void Erase(int row, int first, int last)
         {
             Row target = screen[row];
+            first = Math.Max(0, first);
             last = Math.Min(columns - 1, last);
-            for (int c = Math.Max(0, first); c <= last; c++)
+            ClearWide(target, first);
+            ClearWide(target, last);
+            for (int c = first; c <= last; c++)
             {
                 target.Text[c] = null;
-                target.Looks[c] = PlainLook();
+                target.Looks[c] = BlankLook();
             }
             if (first <= 0 && last >= columns - 1)
             {
@@ -775,7 +1156,7 @@ namespace CliScrollMenu
                 {
                     screen[r] = screen[r + 1];
                 }
-                screen[scrollBottom] = new Row(columns, PlainLook());
+                screen[scrollBottom] = new Row(columns, BlankLook());
             }
             cursorColumn = 0;
             wrapPending = false;
@@ -843,24 +1224,74 @@ namespace CliScrollMenu
 
         private void Put(string text)
         {
+            int width = WidthOf(text);
+            if (width == 0)
+            {
+                PutOnTop(text);
+                return;
+            }
+            if (width == 2 && columns < 2)
+            {
+                // there is no room for it anywhere
+                return;
+            }
+
             if (wrapPending)
             {
                 screen[cursorRow].Wrapped = true;
                 cursorColumn = 0;
                 LineFeed();
             }
+            if (width == 2 && cursorColumn == columns - 1)
+            {
+                // only one cell left on this row and it needs two
+                if (autoWrap)
+                {
+                    screen[cursorRow].Wrapped = true;
+                    cursorColumn = 0;
+                    LineFeed();
+                }
+                else
+                {
+                    cursorColumn = columns - 2;
+                }
+            }
 
             Row row = screen[cursorRow];
+            ClearWide(row, cursorColumn);
             row.Text[cursorColumn] = text;
             row.Looks[cursorColumn] = look;
-
-            if (cursorColumn < columns - 1)
+            if (width == 2)
             {
-                cursorColumn++;
+                ClearWide(row, cursorColumn + 1);
+                row.Text[cursorColumn + 1] = "";
+                row.Looks[cursorColumn + 1] = look;
             }
-            else if (autoWrap)
+
+            if (cursorColumn + width < columns)
             {
-                wrapPending = true;
+                cursorColumn += width;
+            }
+            else
+            {
+                cursorColumn = columns - 1;
+                wrapPending = autoWrap;
+            }
+        }
+
+        // An accent or another mark that is drawn on the character before the cursor
+        private void PutOnTop(string mark)
+        {
+            Row row = screen[cursorRow];
+            // with a full row the cursor is still on the last character, not after it
+            int column = wrapPending ? cursorColumn : cursorColumn - 1;
+            if (column > 0 && row.Text[column] != null && row.Text[column].Length == 0)
+            {
+                column--;
+            }
+            if (column >= 0 && row.Text[column] != null && row.Text[column].Length > 0)
+            {
+                row.Text[column] += mark;
             }
         }
 
@@ -899,7 +1330,7 @@ namespace CliScrollMenu
                 {
                     screen[r] = screen[r - 1];
                 }
-                screen[scrollTop] = new Row(columns, PlainLook());
+                screen[scrollTop] = new Row(columns, BlankLook());
             }
         }
 
@@ -916,7 +1347,7 @@ namespace CliScrollMenu
                 {
                     screen[r] = screen[r + 1];
                 }
-                screen[scrollBottom] = new Row(columns, PlainLook());
+                screen[scrollBottom] = new Row(columns, BlankLook());
             }
         }
 
