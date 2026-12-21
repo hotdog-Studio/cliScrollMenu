@@ -7,17 +7,7 @@ function Start-MenuProcess
         [string]$Command
     )
 
-    # PowerShell on its own only ever exits with 0 or 1, so pass on the exit code of the
-    # last program the command ran
-    $script = @"
-`$ProgressPreference = 'SilentlyContinue'
-& { $Command }
-`$worked = `$?
-if (`$null -ne `$LASTEXITCODE) { exit `$LASTEXITCODE }
-if (-not `$worked) { exit 1 }
-"@
-    # encoded, so quotes in the command dont have to survive a command line
-    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($script))
+    $encoded = ConvertTo-EncodedMenuCommand -Command $Command
 
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     # the same PowerShell as this one, so the command does what it would do when typed here
