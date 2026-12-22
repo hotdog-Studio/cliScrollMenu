@@ -186,7 +186,7 @@ Describe "A command on a pseudo console" -Skip:($env:OS -ne "Windows_NT") {
     }
 
     It "does not leave the command behind when its PowerShell ends" {
-        $command = "Import-Module '$script:manifest'; `$t = & (Get-Module CliScrollMenu) { Start-MenuTerminal -Command 'ping -n 120 127.0.0.1' -Columns 80 -Rows 10 }; Start-Sleep -Seconds 3; `$t.Console.ProcessId"
+        $command = "Import-Module '$($script:manifest.Replace("'", "''"))'; `$t = & (Get-Module CliScrollMenu) { Start-MenuTerminal -Command 'ping -n 120 127.0.0.1' -Columns 80 -Rows 10 }; Start-Sleep -Seconds 3; `$t.Console.ProcessId"
         $id = & (Get-Process -Id $PID).Path -NoProfile -Command $command
 
         [int]"$id" | Should -BeGreaterThan 0
@@ -231,6 +231,39 @@ Describe "A command on a pseudo console" -Skip:($env:OS -ne "Windows_NT") {
         $terminal.Screen.Feed($unread)
         Wait-TerminalEnd $terminal | Should -BeTrue
         $terminal.Screen.GetText()[-1] | Should -Be "the end"
+    }
+
+    It "takes what is typed straight away, also while the command waits to be read" {
+        $file = Join-Path $TestDrive "more.txt"
+        $line = "x" * 78
+        [System.IO.File]::WriteAllLines($file, [string[]](1..60000 | ForEach-Object { $line }))
+        $terminal = Start-Terminal -Command "cmd /c type `"$file`""
+        Start-Sleep -Seconds 4
+
+        # typed from another thread, so that a Write that hangs does not hang the test
+        $typing = [powershell]::Create()
+        $typing.AddScript({ Param($console, $text) $console.Write($text) }).AddArgument($terminal.Console).AddArgument("x" * 100000) | Out-Null
+        $waiting = $typing.BeginInvoke()
+        try
+        {
+            $waiting.AsyncWaitHandle.WaitOne(10000) | Should -BeTrue
+        }
+        finally
+        {
+            # ending the command also lets go of a Write that hangs
+            $terminal.Console.Dispose()
+            if ($waiting.AsyncWaitHandle.WaitOne(10000)) { $typing.Dispose() }
+        }
+    }
+
+    It "ends the output when reading it runs into something nobody thought of" {
+        # What reads the output runs on a thread of its own, and an error that gets out of a
+        # thread ends PowerShell. A console that was never started has nothing to read from
+        $console = [Activator]::CreateInstance([CliScrollMenu.PseudoConsole], $true)
+        $read = [CliScrollMenu.PseudoConsole].GetMethod("ReadOutput", [System.Reflection.BindingFlags]"Instance, NonPublic")
+
+        { $read.Invoke($console, $null) } | Should -Not -Throw
+        $console.OutputEnded | Should -BeTrue
     }
 
     It "keeps characters outside ASCII whole" {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -187,6 +188,13 @@ namespace CliScrollMenu
         // One encoder for everything that gets typed. A character outside the first 65536
         // comes from the keyboard as two halves, and the first has to wait for the second
         private readonly Encoder encoder = Encoding.UTF8.GetEncoder();
+        // What was typed and has not gone to the program yet. A thread of its own hands it
+        // over: Windows takes nothing while output of the program waits to be read, and Write
+        // must not hang on that. Also the lock for the encoder and the field below it
+        private readonly Queue<byte[]> typed = new Queue<byte[]>();
+        // nothing gets handed over anymore, the program is gone or this is being closed
+        private bool typingDone;
+        private Thread writer;
         private FileStream output;
         private Thread reader;
         private Thread watcher;
@@ -294,20 +302,24 @@ namespace CliScrollMenu
                 return;
             }
 
-            char[] chars = text.ToCharArray();
-            byte[] bytes = new byte[Encoding.UTF8.GetMaxByteCount(chars.Length)];
-            int count = encoder.GetBytes(chars, 0, chars.Length, bytes, 0, false);
-            try
+            lock (typed)
             {
-                input.Write(bytes, 0, count);
-                input.Flush();
-            }
-            catch (IOException)
-            {
-                // the program has ended and took its console with it, nobody is left to tell
-            }
-            catch (ObjectDisposedException)
-            {
+                if (typingDone)
+                {
+                    return;
+                }
+
+                char[] chars = text.ToCharArray();
+                byte[] bytes = new byte[Encoding.UTF8.GetMaxByteCount(chars.Length)];
+                int count = encoder.GetBytes(chars, 0, chars.Length, bytes, 0, false);
+                if (count == 0)
+                {
+                    // half a character, the encoder keeps it until the other half comes
+                    return;
+                }
+                Array.Resize(ref bytes, count);
+                typed.Enqueue(bytes);
+                Monitor.PulseAll(typed);
             }
         }
 
@@ -379,6 +391,13 @@ namespace CliScrollMenu
                 Monitor.PulseAll(unread);
             }
 
+            // and nothing more gets typed
+            lock (typed)
+            {
+                typingDone = true;
+                Monitor.PulseAll(typed);
+            }
+
             bool threadsEnded = true;
             if (watcher != null)
             {
@@ -394,7 +413,9 @@ namespace CliScrollMenu
                 threadsEnded = false;
             }
 
-            if (input != null)
+            // a writer that is stuck handing something over still uses the input
+            bool writerEnded = writer == null || writer.Join(Patience);
+            if (input != null && writerEnded)
             {
                 try
                 {
@@ -546,6 +567,9 @@ namespace CliScrollMenu
             watcher = new Thread(WatchProcess);
             watcher.IsBackground = true;
             watcher.Start();
+            writer = new Thread(WriteInput);
+            writer.IsBackground = true;
+            writer.Start();
         }
 
         // Puts the program in a job that Windows ends when nobody holds it anymore. Only this
@@ -623,12 +647,57 @@ namespace CliScrollMenu
         // be the one that closes
         private void WatchProcess()
         {
-            WaitForSingleObject(process, Forever);
-            lock (gate)
+            try
             {
-                CheckExited();
+                WaitForSingleObject(process, Forever);
+                lock (gate)
+                {
+                    CheckExited();
+                }
+                CloseConsole();
             }
-            CloseConsole();
+            catch (Exception)
+            {
+                // nothing can be done about it here. It must not get out either, an error
+                // that leaves a thread ends PowerShell
+            }
+        }
+
+        // Runs on a thread of its own and hands what was typed to the program, in the order
+        // it was typed
+        private void WriteInput()
+        {
+            try
+            {
+                while (true)
+                {
+                    byte[] bytes;
+                    lock (typed)
+                    {
+                        while (typed.Count == 0 && !typingDone)
+                        {
+                            Monitor.Wait(typed);
+                        }
+                        if (typingDone)
+                        {
+                            break;
+                        }
+                        bytes = typed.Dequeue();
+                    }
+                    input.Write(bytes, 0, bytes.Length);
+                    input.Flush();
+                }
+            }
+            catch (Exception)
+            {
+                // the program has ended and took its console with it, nobody is left to tell
+            }
+
+            lock (typed)
+            {
+                typingDone = true;
+                typed.Clear();
+            }
         }
 
         // Runs on a thread of its own and takes what the program shows, until the pseudo
@@ -664,12 +733,10 @@ namespace CliScrollMenu
                     }
                 }
             }
-            catch (IOException)
+            catch (Exception)
             {
-                // the other end of the pipe is gone, which is also an end
-            }
-            catch (ObjectDisposedException)
-            {
+                // The other end of the pipe is gone, which is also an end. So is anything
+                // else that goes wrong in here, it must not get out of the thread
             }
 
             lock (unread)
