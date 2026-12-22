@@ -352,6 +352,8 @@ $innerMenuItem = @{
     Action = {
         # the command runs in a new PowerShell, which has to load the module itself
         $module = Join-Path -Path $PSScriptRoot -ChildPath "..\CliScrollMenu.psd1"
+        # the path goes between quotes below, a quote of its own in it has to be doubled
+        $module = $module.Replace("'", "''")
         $command = @"
 Import-Module -Name '$module'
 New-Menu -Name Inner -DisplayName 'A menu inside the menu' | Out-Null

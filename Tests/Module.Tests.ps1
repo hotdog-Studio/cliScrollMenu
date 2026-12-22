@@ -93,7 +93,7 @@ Describe "The module" {
         # The C# of the terminal takes a moment to compile, and a script that never runs a
         # command should not have to wait for it. This needs a PowerShell of its own, a type
         # that was loaded once in this one stays
-        $command = "Import-Module '$script:manifest'; [bool]('CliScrollMenu.TerminalScreen' -as [type])"
+        $command = "Import-Module '$($script:manifest.Replace("'", "''"))'; [bool]('CliScrollMenu.TerminalScreen' -as [type])"
         $loaded = & (Get-Process -Id $PID).Path -NoProfile -Command $command
 
         "$loaded" | Should -Be "False"
