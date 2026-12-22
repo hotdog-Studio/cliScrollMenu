@@ -68,6 +68,9 @@ namespace CliScrollMenu
         private const int DefaultColor = -1;
         private const int RgbColor = 0x1000000;
         private const char Esc = (char)27;
+        // A letter with a few marks on it is writing. This many chars in one cell is something
+        // else, and it would get slower with every mark
+        private const int MaxCellLength = 32;
 
         private int columns;
         private int rows;
@@ -99,12 +102,20 @@ namespace CliScrollMenu
         private char csiPrefix;
         private readonly StringBuilder csiNumbers = new StringBuilder();
         private bool csiIntermediate;
+        // for every number of the code: it had a colon in front and not a semicolon, which
+        // makes it a part of the number before it
+        private readonly List<bool> afterColon = new List<bool>();
 
         private bool cursorVisible = true;
         private bool autoWrap = true;
         private int savedRow;
         private int savedColumn;
         private Look savedLook;
+        // Each of the 2 screens has a saved cursor of its own. This is the one of the screen
+        // that is not in use
+        private int otherSavedRow;
+        private int otherSavedColumn;
+        private Look otherSavedLook;
         // The screen a full screen program switches to. While it is in use the normal one
         // is kept here
         private bool alternate;
@@ -120,6 +131,7 @@ namespace CliScrollMenu
 
             look = PlainLook();
             savedLook = look;
+            otherSavedLook = look;
             history = new Row[this.maxHistory];
             screen = NewScreen();
             scrollBottom = this.rows - 1;
@@ -618,6 +630,12 @@ namespace CliScrollMenu
                 Control(c);
                 return;
             }
+            if (c >= (char)0x80 && c <= (char)0x9F)
+            {
+                // The control characters above 127. Nothing sends them on purpose, and a
+                // console that knows them takes them for the start of a code
+                return;
+            }
 
             if (char.IsHighSurrogate(c))
             {
@@ -738,13 +756,17 @@ namespace CliScrollMenu
         private List<int> CsiNumbers()
         {
             List<int> numbers = new List<int>();
+            afterColon.Clear();
             int number = 0;
+            bool colon = false;
             for (int i = 0; i < csiNumbers.Length; i++)
             {
                 char c = csiNumbers[i];
                 if (c == ';' || c == ':')
                 {
                     numbers.Add(number);
+                    afterColon.Add(colon);
+                    colon = c == ':';
                     number = 0;
                 }
                 else if (number < 100000)
@@ -753,6 +775,7 @@ namespace CliScrollMenu
                 }
             }
             numbers.Add(number);
+            afterColon.Add(colon);
             return numbers;
         }
 
@@ -888,6 +911,19 @@ namespace CliScrollMenu
             for (int i = 0; i < numbers.Count; i++)
             {
                 int n = numbers[i];
+                // the numbers after this one that belong to it
+                int parts = 0;
+                while (i + parts + 1 < numbers.Count && afterColon[i + parts + 1])
+                {
+                    parts++;
+                }
+                if (parts > 0)
+                {
+                    SetLookInParts(numbers, i, parts);
+                    i += parts;
+                    continue;
+                }
+
                 if (n == 0)
                 {
                     look = PlainLook();
@@ -956,6 +992,48 @@ namespace CliScrollMenu
                     }
                     i += used;
                 }
+            }
+        }
+
+        // A number with more numbers hanging on it with colons. That is the other way to write
+        // a colour (38:5:n, 38:2:r:g:b or 38:2::r:g:b) and how an underline gets a style (4:3)
+        private void SetLookInParts(List<int> numbers, int at, int parts)
+        {
+            int n = numbers[at];
+            if (n == 4)
+            {
+                // style 0 is no underline, every other one is drawn as a plain underline
+                look.Underline = numbers[at + 1] != 0;
+                return;
+            }
+            if (n != 38 && n != 48)
+            {
+                return;
+            }
+
+            int color;
+            if (numbers[at + 1] == 5 && parts >= 2)
+            {
+                color = Math.Min(255, numbers[at + 2]);
+            }
+            else if (numbers[at + 1] == 2 && parts >= 4)
+            {
+                // with 5 numbers the first is the colour space, which is always the same one
+                int red = at + (parts >= 5 ? 3 : 2);
+                color = RgbColor + ((numbers[red] & 255) << 16) + ((numbers[red + 1] & 255) << 8) + (numbers[red + 2] & 255);
+            }
+            else
+            {
+                return;
+            }
+
+            if (n == 38)
+            {
+                look.Fore = color;
+            }
+            else
+            {
+                look.Back = color;
             }
         }
 
@@ -1030,6 +1108,17 @@ namespace CliScrollMenu
             scrollTop = 0;
             scrollBottom = rows - 1;
             wrapPending = false;
+
+            // the saved cursor of this screen is put away and the one of the other comes out
+            int row = savedRow;
+            int column = savedColumn;
+            Look saved = savedLook;
+            savedRow = otherSavedRow;
+            savedColumn = otherSavedColumn;
+            savedLook = otherSavedLook;
+            otherSavedRow = row;
+            otherSavedColumn = column;
+            otherSavedLook = saved;
         }
 
         private void SaveCursor()
@@ -1235,6 +1324,9 @@ namespace CliScrollMenu
             savedLook = look;
             savedRow = 0;
             savedColumn = 0;
+            otherSavedLook = look;
+            otherSavedRow = 0;
+            otherSavedColumn = 0;
             cursorVisible = true;
             autoWrap = true;
             scrollTop = 0;
@@ -1341,7 +1433,7 @@ namespace CliScrollMenu
             {
                 column--;
             }
-            if (column >= 0 && row.Text[column] != null && row.Text[column].Length > 0)
+            if (column >= 0 && row.Text[column] != null && row.Text[column].Length > 0 && row.Text[column].Length + mark.Length <= MaxCellLength)
             {
                 row.Text[column] += mark;
             }
@@ -1388,6 +1480,8 @@ namespace CliScrollMenu
 
         private void ScrollUp(int count)
         {
+            // after as many as the scroll region has rows they are all empty
+            count = Math.Min(count, scrollBottom - scrollTop + 1);
             for (int n = 0; n < count; n++)
             {
                 // only what goes off the top of the normal screen is worth keeping

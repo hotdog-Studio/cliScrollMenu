@@ -342,6 +342,16 @@ Describe "Escape codes on the terminal screen" {
             Get-Rows $screen | Should -Be "", "", "bbbb", "cccc"
         }
 
+        It "scrolls no further than there are rows, however many are asked for" {
+            $screen = New-FilledScreen
+            $screen.Feed("$e[999999S")
+
+            Get-Rows $screen | Should -Be "", "", "", ""
+            # the 4 rows that were on screen, and not a history full of empty ones
+            $screen.HistoryCount | Should -Be 4
+            $screen.GetLineText(0) | Should -Be "aaaa"
+        }
+
         It "scrolls down on a reverse index in the top row" {
             $screen = New-FilledScreen
             $screen.Feed("$e[H$($e)M")
@@ -404,6 +414,20 @@ Describe "Escape codes on the terminal screen" {
             $screen.CursorRow, $screen.CursorColumn | Should -Be 0, 4
         }
 
+        It "puts the cursor back where it was when the program saved another place on the alternate screen" {
+            $screen = New-Screen -Rows 4
+            $screen.Feed("main$e[?1049h$e[3;3H$($e)7$e[?1049l")
+
+            $screen.CursorRow, $screen.CursorColumn | Should -Be 0, 4
+        }
+
+        It "keeps the place that was saved on the alternate screen for the next time it is used" {
+            $screen = New-Screen -Rows 4
+            $screen.Feed("$e[?1049h$e[3;3H$($e)7$e[?1049l$e[?1049h$($e)8")
+
+            $screen.CursorRow, $screen.CursorColumn | Should -Be 2, 2
+        }
+
         It "keeps nothing of the alternate screen in the history" {
             $screen = New-Screen -Rows 4
             $screen.Feed("$e[?1049h1`r`n2`r`n3`r`n4`r`n5`r`n6$e[?1049l")
@@ -455,6 +479,14 @@ Describe "Escape codes on the terminal screen" {
 
             $screen.GetLineText(0) | Should -Be "ab"
             $screen.LineCount | Should -Be 1
+        }
+
+        It "leaves out the control characters above 127" {
+            $screen = New-Screen -Rows 4
+            $screen.Feed("a$([char]0x80)$([char]0x85)$([char]0x9b)$([char]0x9f)b")
+
+            $screen.GetLineText(0) | Should -Be "ab"
+            $screen.CursorColumn | Should -Be 2
         }
 
         It "takes a sequence that comes in two pieces" {
@@ -538,6 +570,10 @@ Describe "Rows of the terminal screen for drawing" {
         @{ Name = "200 of the 256"; In = "38;5;200"; Out = "38;5;200" }
         @{ Name = "9 of the 256 as bright red"; In = "38;5;9"; Out = "91" }
         @{ Name = "given as rgb"; In = "38;2;1;2;3"; Out = "38;2;1;2;3" }
+        @{ Name = "200 of the 256 with colons"; In = "38:5:200"; Out = "38;5;200" }
+        @{ Name = "given as rgb with colons"; In = "38:2:1:2:3"; Out = "38;2;1;2;3" }
+        @{ Name = "given as rgb with colons and a colour space"; In = "38:2::1:2:3"; Out = "38;2;1;2;3" }
+        @{ Name = "given as rgb with colons and something after it"; In = "38:2::1:2:3;4"; Out = "38;2;1;2;3m$([char]27)[4" }
     ) {
         $screen = New-Screen -Columns 3
         $screen.Feed("$e[$($In)mx")
@@ -550,6 +586,7 @@ Describe "Rows of the terminal screen for drawing" {
         @{ Name = "bright blue"; In = "104"; Out = "104" }
         @{ Name = "20 of the 256"; In = "48;5;20"; Out = "48;5;20" }
         @{ Name = "given as rgb"; In = "48;2;1;2;3"; Out = "48;2;1;2;3" }
+        @{ Name = "given as rgb with colons and a colour space"; In = "48:2::1:2:3"; Out = "48;2;1;2;3" }
     ) {
         $screen = New-Screen -Columns 3
         $screen.Feed("$e[$($In)mx$e[m")
@@ -562,6 +599,20 @@ Describe "Rows of the terminal screen for drawing" {
         $screen.Feed("$e[1;4;7mx$e[22;24;27my")
 
         $screen.GetLineAnsi(0, $d) | Should -Be "$r$d$e[1m$e[4m$e[7mx$r$($d)y $r"
+    }
+
+    It "takes an underline with a style for an underline" {
+        $screen = New-Screen -Columns 3
+        $screen.Feed("$e[31;4:3mx")
+
+        $screen.GetLineAnsi(0, $d) | Should -Be "$r$e[31m$e[4mx$r$($d)  $r"
+    }
+
+    It "switches only the underline off with the style that means none" {
+        $screen = New-Screen -Columns 3
+        $screen.Feed("$e[31;4mx$e[4:0my")
+
+        $screen.GetLineAnsi(0, $d) | Should -Be "$r$e[31m$e[4mx$r$e[31my$r$($d) $r"
     }
 
     It "goes back to the default colour with <Name>" -ForEach @(
@@ -651,6 +702,14 @@ Describe "Wide characters on the terminal screen" {
 
         $screen.GetLineText(0) | Should -Be "e$($accent)x"
         $screen.CursorColumn | Should -Be 2
+    }
+
+    It "stops piling marks on one letter at some point" {
+        $screen = New-Screen -Columns 5
+        $screen.Feed("e" + ($accent * 1000) + "x")
+
+        $screen.GetLineText(0) | Should -BeLike "e$($accent)*$($accent)x"
+        $screen.GetLineText(0).Length | Should -BeLessThan 40
     }
 
     It "puts a wide character that does not fit on the next row" {
