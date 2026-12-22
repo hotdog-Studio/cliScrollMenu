@@ -109,6 +109,24 @@ Describe "Text on the terminal screen" {
         Get-Lines $screen | Should -Be "2", "3", "4", "5", "6"
     }
 
+    It "counts the rows the history had to let go of" {
+        $screen = New-Screen -MaxHistory 2
+        $screen.DroppedCount | Should -Be 0
+        $screen.Feed("1`r`n2`r`n3`r`n4`r`n5`r`n6")
+
+        # 3 rows went off the top and only 2 are kept
+        $screen.DroppedCount | Should -Be 1
+    }
+
+    It "counts the rows of a history the program cleared as let go of as well" {
+        $screen = New-Screen
+        $screen.Feed("1`r`n2`r`n3`r`n4`r`n5")
+        $screen.Feed("$e[3J")
+
+        $screen.HistoryCount | Should -Be 0
+        $screen.DroppedCount | Should -Be 2
+    }
+
     It "counts lines up to the last row with text" {
         $screen = New-Screen
         $screen.Feed("a`r`n")
@@ -598,6 +616,35 @@ Describe "Wide characters on the terminal screen" {
         $screen.CursorColumn | Should -Be 2
     }
 
+    It "gives <Name> two cells" -ForEach @(
+        @{ Name = "a rocket"; Code = 0x1F680 }
+        @{ Name = "a green tick box"; Code = 0x2705 }
+        @{ Name = "a red cross"; Code = 0x274C }
+        @{ Name = "sparkles"; Code = 0x2728 }
+        @{ Name = "a lightning bolt"; Code = 0x26A1 }
+        @{ Name = "a star"; Code = 0x2B50 }
+        @{ Name = "a watch"; Code = 0x231A }
+        @{ Name = "an orange circle"; Code = 0x1F7E0 }
+        @{ Name = "a ballet shoe"; Code = 0x1FA70 }
+    ) {
+        $screen = New-Screen -Columns 5
+        $screen.Feed([char]::ConvertFromUtf32($Code) + "x")
+
+        $screen.CursorColumn | Should -Be 3
+    }
+
+    It "gives <Name> one cell" -ForEach @(
+        @{ Name = "a tick"; Code = 0x2713 }
+        @{ Name = "an arrow"; Code = 0x2192 }
+        @{ Name = "a dot"; Code = 0x25CF }
+        @{ Name = "a line of a box"; Code = 0x2500 }
+    ) {
+        $screen = New-Screen -Columns 5
+        $screen.Feed([char]::ConvertFromUtf32($Code) + "x")
+
+        $screen.CursorColumn | Should -Be 2
+    }
+
     It "keeps a combining mark with its letter" {
         $screen = New-Screen -Columns 5
         $screen.Feed("e$($accent)x")
@@ -627,6 +674,34 @@ Describe "Wide characters on the terminal screen" {
         $screen.Resize(5, 3)
 
         $screen.GetLineAnsi(0, "") | Should -Be "$e[0mabcd $e[0m"
+    }
+}
+
+Describe "The width of a row of the terminal screen" {
+    # A row that is drawn wider than the screen breaks the frame around it, and the screen
+    # under it. These leave half of a wide character behind in one way or another
+    It "stays as wide as the screen after <Name>" -ForEach @(
+        @{ Name = "deleting the second half of a wide character"; Text = "Wabcdefgh"; Codes = "[1;2H", "[P" }
+        @{ Name = "deleting a wide character"; Text = "Wabcdefgh"; Codes = "[1;1H", "[P" }
+        @{ Name = "inserting in the middle of a wide character"; Text = "Wabcdefgh"; Codes = "[1;2H", "[@" }
+        @{ Name = "inserting in front of a wide character"; Text = "Wabcdefgh"; Codes = "[1;1H", "[@" }
+        @{ Name = "pushing half of a wide character off the end"; Text = "abcdefghW"; Codes = "[1;1H", "[@" }
+        @{ Name = "pushing a wide character to the last column"; Text = "abcdefgWh"; Codes = "[1;1H", "[@" }
+        @{ Name = "erasing the first half of a wide character"; Text = "Wabcdefgh"; Codes = "[1;1H", "[X" }
+        @{ Name = "erasing the second half of a wide character"; Text = "Wabcdefgh"; Codes = "[1;2H", "[X" }
+        @{ Name = "erasing up to the middle of a wide character"; Text = "abcWdefgh"; Codes = "[1;5H", "[1K" }
+        @{ Name = "erasing from the middle of a wide character"; Text = "abcWdefgh"; Codes = "[1;5H", "[K" }
+    ) {
+        $wide = [string][char]0x6F22
+        $screen = New-Screen
+        $screen.Feed($Text.Replace("W", $wide))
+        foreach ($code in $Codes) { $screen.Feed("$e$code") }
+
+        $plain = $screen.GetLineAnsi(0, "") -replace "$e\[[0-9;]*m", ""
+        # the wide character is one character in the text and 2 cells on screen
+        $cells = $plain.Length + ($plain.Length - $plain.Replace($wide, "").Length)
+
+        $cells | Should -Be 10
     }
 }
 
