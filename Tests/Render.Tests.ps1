@@ -381,6 +381,18 @@ Describe "ConvertTo-MenuScreen" {
         }
     }
 
+    It "shows the cursor where it is told to leave it" {
+        InModuleScope CliScrollMenu {
+            $esc = [char]27
+            $lines = @((Get-MenuLine -Text "one" -Width 20), (Get-MenuLine -Text "two" -Width 20))
+            $screen = ConvertTo-MenuScreen -Lines $lines -Hint "the hint" -Status "the status" -Width 20 -WindowWidth 20 -CursorRow 8 -CursorColumn 5
+
+            $screen.StartsWith("$esc[?25l$esc[H") | Should -BeTrue
+            $screen.EndsWith("$esc[8;5H$esc[?25h") | Should -BeTrue
+            $screen.Contains("$esc[5;1H") | Should -BeFalse
+        }
+    }
+
     It "only clears to the end of a row when the menu is narrower than the window" {
         InModuleScope CliScrollMenu {
             $clear = "$([char]27)[K"
@@ -424,6 +436,124 @@ Describe "ConvertTo-MenuScreen" {
             $screen = ConvertTo-MenuScreen -Lines $lines -Width 20 -WindowWidth 20
 
             ($screen -split "`r`n")[0] | Should -BeLike "*$esc``[33m#$esc``[32m       one        $esc``[33m#*"
+        }
+    }
+}
+
+Describe "Get-TerminalFrame" {
+    BeforeEach {
+        Import-Module $script:manifest -Force
+        Set-MenuOption -Heading "My Tool" -SubHeading "v1"
+    }
+
+    It "puts the rows of the screen where the items go" {
+        InModuleScope CliScrollMenu {
+            Initialize-MenuTerminal | Should -BeTrue
+            $rows = (Get-FrameLayout -Width 80 -Height 20).ItemRows
+            $screen = New-Object CliScrollMenu.TerminalScreen 76, $rows, 100
+            $screen.Feed("hello")
+
+            $frame = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -Width 80 -Height 20
+            $first = $frame.Lines[$frame.BodyRow].Text -replace "$([char]27)\[[0-9;?]*[a-zA-Z]", ""
+
+            $frame.Lines.Count | Should -Be 20
+            $frame.ItemRows | Should -Be $rows
+            $frame.Lines[1].Text.Trim() | Should -Be "ping"
+            $first | Should -Be (" hello" + " " * 72)
+        }
+    }
+
+    It "makes every row of the screen as wide as the frame" {
+        InModuleScope CliScrollMenu {
+            Initialize-MenuTerminal | Should -BeTrue
+            $rows = (Get-FrameLayout -Width 80 -Height 20).ItemRows
+            $screen = New-Object CliScrollMenu.TerminalScreen 76, $rows, 100
+            $screen.Feed("one`r`n$([char]27)[31mtwo$([char]27)[0m`r`n" + "x" * 200)
+
+            $frame = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -Width 80 -Height 20
+            $body = $frame.Lines[$frame.BodyRow..($frame.BodyRow + $frame.ItemRows - 1)]
+
+            $body.Count | Should -Be $rows
+            $body | ForEach-Object { ($_.Text -replace "$([char]27)\[[0-9;?]*[a-zA-Z]", "").Length | Should -Be 78 }
+        }
+    }
+
+    It "shows the history when the top is before the screen" {
+        InModuleScope CliScrollMenu {
+            Initialize-MenuTerminal | Should -BeTrue
+            $rows = (Get-FrameLayout -Width 80 -Height 20).ItemRows
+            $screen = New-Object CliScrollMenu.TerminalScreen 76, $rows, 100
+            $screen.Feed((1..($rows + 3) | ForEach-Object { "line $_" }) -join "`r`n")
+            $screen.HistoryCount | Should -Be 3
+
+            $old = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -Width 80 -Height 20
+            $now = Get-TerminalFrame -Title "ping" -Screen $screen -Top 3 -Width 80 -Height 20
+
+            $old.Lines[$old.BodyRow].Text | Should -BeLike "*line 1 *"
+            $now.Lines[$now.BodyRow].Text | Should -BeLike "*line 4 *"
+            $now.Lines[$now.BodyRow + $rows - 1].Text | Should -BeLike "*line $($rows + 3) *"
+        }
+    }
+
+    It "keeps the colours of the command" {
+        InModuleScope CliScrollMenu {
+            Initialize-MenuTerminal | Should -BeTrue
+            $esc = [char]27
+            $screen = New-Object CliScrollMenu.TerminalScreen 76, 5, 100
+            $screen.Feed("$esc[31mred")
+
+            $frame = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -Width 80 -Height 20
+            $text = $frame.Lines[$frame.BodyRow].Text
+
+            $text.Contains("$esc[31mred") | Should -BeTrue
+            # all of it is switched off again before the border
+            $text.EndsWith("$esc[0m ") | Should -BeTrue
+        }
+    }
+
+    It "draws text the command gave no colour like a menu item" {
+        Set-MenuOption -MenuItemColor Green
+
+        InModuleScope CliScrollMenu {
+            Initialize-MenuTerminal | Should -BeTrue
+            $esc = [char]27
+            $screen = New-Object CliScrollMenu.TerminalScreen 76, 5, 100
+            $screen.Feed("plain")
+
+            $frame = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -Width 80 -Height 20
+
+            $frame.Lines[$frame.BodyRow].Text.Contains("$esc[92mplain") | Should -BeTrue
+        }
+    }
+
+    It "says which row of the frame the screen starts on" {
+        InModuleScope CliScrollMenu {
+            Initialize-MenuTerminal | Should -BeTrue
+            $screen = New-Object CliScrollMenu.TerminalScreen 76, 11, 100
+            $screen.Feed("here")
+
+            $big = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -Width 80 -Height 20
+            # no room for the heading or the empty rows in this one
+            $small = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -Width 80 -Height 7
+
+            $big.BodyRow | Should -Be 6
+            $big.Lines[6].Text | Should -BeLike "*here*"
+            $small.BodyRow | Should -Be 3
+            $small.Lines[3].Text | Should -BeLike "*here*"
+            $small.Lines.Count | Should -Be 7
+        }
+    }
+
+    It "shows the empty text when it gets one" {
+        InModuleScope CliScrollMenu {
+            Initialize-MenuTerminal | Should -BeTrue
+            $screen = New-Object CliScrollMenu.TerminalScreen 76, 11, 100
+
+            $frame = Get-TerminalFrame -Title "ping" -Screen $screen -Top 0 -EmptyText "[No output]" -Width 80 -Height 20
+
+            $frame.Lines.Count | Should -Be 20
+            $frame.Lines[$frame.BodyRow].Text | Should -Be (" [No output]".PadRight(78))
+            $frame.Lines[$frame.BodyRow].Color | Should -Be "DarkYellow"
         }
     }
 }

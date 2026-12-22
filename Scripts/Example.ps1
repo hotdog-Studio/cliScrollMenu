@@ -325,6 +325,47 @@ $writeHostItem = @{
     }
 }
 
+# The next three run a command inside the menu frame with Invoke-MenuCommand
+
+$pingItem = @{
+    Name = "RunPing"
+    DisplayName = "Ping localhost (demo of a command that runs inside the menu)"
+    Action = {  Invoke-MenuCommand -Command "ping -n 5 localhost" }
+}
+
+$questionItem = @{
+    Name = "RunQuestion"
+    DisplayName = "Answer a question (demo of a command that asks for input)"
+    Action = {
+        Invoke-MenuCommand -Title "A command that asks something" -Command {
+            $name = Read-Host "What is your name"
+            Write-Host "Hello $name" -ForegroundColor Green
+            $answer = Read-Host "Count to how many"
+            1..([int]$answer) | ForEach-Object { "$_"; Start-Sleep -Milliseconds 200 }
+        }
+    }
+}
+
+$innerMenuItem = @{
+    Name = "RunMenu"
+    DisplayName = "Open a menu in the menu (demo of a command with a menu of its own)"
+    Action = {
+        # the command runs in a new PowerShell, which has to load the module itself
+        $module = Join-Path -Path $PSScriptRoot -ChildPath "..\CliScrollMenu.psd1"
+        # the path goes between quotes below, a quote of its own in it has to be doubled
+        $module = $module.Replace("'", "''")
+        $command = @"
+Import-Module -Name '$module'
+New-Menu -Name Inner -DisplayName 'A menu inside the menu' | Out-Null
+New-MenuItem -Name Hello -DisplayName 'Say hello' -MenuName Inner -DisableConfirm -Action { 'Hello from the inside' } | Out-Null
+Add-BuiltInMenuItem -MenuName Inner -Item Timestamp
+Add-BuiltInMenuItem -MenuName Inner -Item Exit
+Show-SubMenu -MenuName Inner
+"@
+        Invoke-MenuCommand -Title "A menu of its own" -Command $command
+    }
+}
+
 # Create a new menu Item
 $menuItem = New-MenuItem @goToSubItem -DisableConfirm
 
@@ -338,6 +379,9 @@ $mainMenu | New-MenuItem @copySelectedItem -DisableConfirm
 $mainMenu | New-MenuItem @moveSelectedItem -DisableConfirm
 $mainMenu | New-MenuItem @deleteSelectedItem -DisableConfirm
 $mainMenu | New-MenuItem @multiSelectItem -DisableConfirm
+$mainMenu | New-MenuItem @pingItem -DisableConfirm
+$mainMenu | New-MenuItem @questionItem -DisableConfirm
+$mainMenu | New-MenuItem @innerMenuItem -DisableConfirm
 Add-BuiltInMenuItem -MenuName Main -Item 'PSVersion'
 Add-BuiltInMenuItem -MenuName Main -Item 'Timestamp'
 Add-BuiltInMenuItem -MenuName Main -Item 'Exit'

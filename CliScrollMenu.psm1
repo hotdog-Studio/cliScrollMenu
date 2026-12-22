@@ -74,6 +74,10 @@ $script:ColorCodes = @{
 $script:MenuDepth = 0
 $script:MenuNavigation = $null
 
+# If the C# for the terminal of Invoke-MenuCommand could be loaded. Not known until the first
+# command is run, see Initialize-MenuTerminal
+$script:MenuTerminalReady = $null
+
 # Shown in the footer of every menu, see the README. A script can have filled it in
 # before the module gets loaded, so only make it when its not there
 if ($global:Display -isnot [System.Collections.IDictionary]) { $global:Display = @{} }

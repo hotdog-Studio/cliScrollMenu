@@ -72,6 +72,8 @@ Describe "The module" {
         # ASCII comes out as different characters there than it does on PowerShell 7
         $files = @(Get-Item -Path (Join-Path $script:root "CliScrollMenu.psm1"))
         $files += Get-ChildItem -Path (Join-Path $script:root "Functions"), (Join-Path $script:root "Private") -Filter *.ps1
+        # the C# of the terminal gets compiled by the same PowerShell, from files without a BOM
+        $files += Get-ChildItem -Path (Join-Path $script:root "Private") -Filter *.cs
 
         foreach ($file in $files)
         {
@@ -85,5 +87,15 @@ Describe "The module" {
             $notAscii = @($bytes | Where-Object { $_ -gt 127 })
             $notAscii.Count | Should -Be 0 -Because "$($file.Name) should not have special characters in it"
         }
+    }
+
+    It "compiles nothing when it is imported" {
+        # The C# of the terminal takes a moment to compile, and a script that never runs a
+        # command should not have to wait for it. This needs a PowerShell of its own, a type
+        # that was loaded once in this one stays
+        $command = "Import-Module '$($script:manifest.Replace("'", "''"))'; [bool]('CliScrollMenu.TerminalScreen' -as [type])"
+        $loaded = & (Get-Process -Id $PID).Path -NoProfile -Command $command
+
+        "$loaded" | Should -Be "False"
     }
 }
