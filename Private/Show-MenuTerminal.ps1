@@ -23,6 +23,10 @@ function Show-MenuTerminal
     $redraw = $true
     $lastSize = ""
     $lastCtrlC = [datetime]::MinValue
+    # the command was told to end with a second ctrl+c
+    $stopping = $false
+    # the row of the window under everything that was drawn, 0 while nothing was
+    $underFrame = 0
     $leave = $false
 
     # While this is on screen ctrl+c has to come in as a key. As the normal signal it would
@@ -83,6 +87,7 @@ function Show-MenuTerminal
             if ($state -eq "running" -and $console.HasExited -and $console.OutputEnded)
             {
                 $state = "finished"
+                if ($stopping) { $state = "stopped" }
                 $redraw = $true
             }
 
@@ -99,6 +104,7 @@ function Show-MenuTerminal
                 $frame = Get-TerminalFrame -Title $Title -Screen $screen -Top $top -EmptyText $emptyText -Width $size.Width -Height ($size.Height - 4)
 
                 $hint = "Running... SHIFT+PGUP/PGDN to scroll, CTRL+C twice to stop"
+                if ($stopping) { $hint = "It has not stopped yet. CTRL+C twice to try again" }
                 if ($state -eq "finished") { $hint = "Finished (exit code $($console.ExitCode)). UP/DOWN to scroll, ENTER to return" }
                 if ($state -eq "stopped") { $hint = "Stopped with CTRL+C. UP/DOWN to scroll, ENTER to return" }
                 $status = ""
@@ -119,6 +125,8 @@ function Show-MenuTerminal
                 }
 
                 $drawing = ConvertTo-MenuScreen -Lines $frame.Lines -Hint $hint -Status $status -Width $size.Width -WindowWidth $size.WindowWidth -ClearBelow -CursorRow $cursorRow -CursorColumn $cursorColumn
+                # the frame, the hint and the status
+                $underFrame = @($frame.Lines).Count + 3
                 Write-MenuScreen -Text $drawing
                 $redraw = $false
             }
@@ -164,7 +172,9 @@ function Show-MenuTerminal
                 {
                     # it had its chance with the first one. This ends it and what it started
                     $console.Kill()
-                    $state = "stopped"
+                    $stopping = $true
+                    # Windows can take its time over that, or not do it at all
+                    if ($console.HasExited) { $state = "stopped" }
                     $redraw = $true
                     continue
                 }
@@ -207,8 +217,12 @@ function Show-MenuTerminal
             $terminal.Console.Dispose()
         }
         Set-ControlCAsInput -Enabled $ctrlCBefore | Out-Null
-        # the command can have left a colour switched on or the cursor switched off
-        if ($terminal) { Write-MenuScreen -Text "$esc[0m$esc[?25h" }
+        # The command can have left a colour switched on or the cursor switched off. And
+        # when this ends on an error the cursor can still be where the command had it, what
+        # gets printed next should go under the frame and not in it
+        $below = ""
+        if ($underFrame -gt 0 -and -not $leave) { $below = "$esc[$underFrame;1H" }
+        if ($terminal) { Write-MenuScreen -Text "$esc[0m$below$esc[?25h" }
     }
 
     [pscustomobject]@{

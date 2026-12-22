@@ -411,7 +411,24 @@ Describe "Invoke-MenuCommand with a terminal" {
 
             $script:disposed | Should -Be 1
             $script:ctrlC | Should -Be $true, $false
-            $script:screens[-1] | Should -Be "$($script:e)[0m$($script:e)[?25h"
+            $script:screens[-1] | Should -Be "$($script:e)[0m$($script:e)[23;1H$($script:e)[?25h"
+        }
+
+        It "puts the cursor back under the frame when it is left by an error" {
+            # the command has the cursor in the frame, and then reading from it goes wrong
+            $script:console | Add-Member -Force -MemberType ScriptMethod -Name Read -Value {
+                if ($script:screens.Count -gt 0) { throw "broken" }
+                "hello"
+            }
+            Add-Output "", ""
+            Send-Keys Wait, Wait
+
+            { Invoke-MenuCommand -Command "x" } | Should -Throw "*broken*"
+
+            # the frame is 20 rows with the hint and the status under it, so what gets
+            # printed next belongs on row 23
+            (Get-Frames)[0] | Should -BeLike "*$($script:e)``[7;8H$($script:e)``[``?25h"
+            $script:screens[-1] | Should -Be "$($script:e)[0m$($script:e)[23;1H$($script:e)[?25h"
         }
     }
 
@@ -469,6 +486,36 @@ Describe "Invoke-MenuCommand with a terminal" {
             $script:written | Should -Be ([string][char]3)
             Get-Hint -Screen (Get-Frames)[-1] | Should -Be "Stopped with CTRL+C. UP/DOWN to scroll, ENTER to return"
             $result.Stopped | Should -BeTrue
+        }
+
+        It "does not say stopped while the command has not ended" {
+            # ending it does not work at once here, it runs on for a few rounds
+            $script:console | Add-Member -Force -MemberType ScriptMethod -Name Kill -Value { $script:killed++ }
+            Add-Output "one", "", "", "", "", ""
+            Send-Keys Ctrl+C, { $script:now = $script:now.AddSeconds(1) }, Ctrl+C, Wait, Wait, Wait, Wait, Wait, Enter
+
+            $result = Invoke-MenuCommand -Command "x" -PassThru
+
+            $script:killed | Should -Be 1
+            $frames = Get-Frames
+            Get-Hint -Screen $frames[1] | Should -Be "It has not stopped yet. CTRL+C twice to try again"
+            # and when it is gone after all it was the ctrl+c that did it
+            Get-Hint -Screen $frames[-1] | Should -Be "Stopped with CTRL+C. UP/DOWN to scroll, ENTER to return"
+            $result.Stopped | Should -BeTrue
+        }
+
+        It "does not take a character that is typed with AltGr and c for ctrl+c" {
+            # the Polish c with an accent is one of those
+            $key = New-Object -TypeName System.ConsoleKeyInfo -ArgumentList ([char]0x107), ([ConsoleKey]::C), $false, $true, $true
+            $script:keys.Enqueue($key)
+            $script:keys.Enqueue($key)
+            Add-Output "", "", ""
+            Send-Keys Wait, Wait, Wait, Enter
+
+            Invoke-MenuCommand -Command "x"
+
+            $script:written | Should -Be ([string][char]0x107), ([string][char]0x107)
+            $script:killed | Should -Be 0
         }
 
         It "sends ctrl+c again when the one before was more than 2 seconds ago" {
@@ -797,7 +844,7 @@ Describe "A real command in the frame" -Skip:($env:OS -ne "Windows_NT") {
     }
 
     It "runs a menu of this module inside the frame" {
-        $command = "Import-Module '$script:manifest'; " +
+        $command = "Import-Module '$($script:manifest.Replace("'", "''"))'; " +
             "New-Menu -Name Main -DisplayName 'Inner Menu' | Out-Null; " +
             "New-MenuItem -Name A -DisplayName First -MenuName Main -DisableConfirm -Action { 'picked first' } | Out-Null; " +
             "New-MenuItem -Name B -DisplayName Second -MenuName Main -DisableConfirm -Action { 'picked second' } | Out-Null; " +
@@ -853,7 +900,7 @@ Describe "A real command in the frame" -Skip:($env:OS -ne "Windows_NT") {
 
     It "takes keys while the command prints without a pause" {
         $idFile = Join-Path $TestDrive "flood.txt"
-        $command = "Set-Content -Path '$idFile' -Value `$PID; [Console]::TreatControlCAsInput = `$true; while (`$true) { 'tick ' * 10 }"
+        $command = "Set-Content -Path '$($idFile.Replace("'", "''"))' -Value `$PID; [Console]::TreatControlCAsInput = `$true; while (`$true) { 'tick ' * 10 }"
         Send-KeysWhen -When "tick" -Keys Ctrl+C, Ctrl+C
         Send-KeysWhen -When "Stopped" -Keys Enter
 
