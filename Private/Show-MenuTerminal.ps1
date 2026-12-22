@@ -15,7 +15,8 @@ function Show-MenuTerminal
     $terminal = $null
     # the line of the terminal on the first row, counted from the oldest line of its history
     $top = 0
-    $rows = 1
+    # how many rows of the history were gone the last time round
+    $dropped = 0
     # stay on the live screen, until the user scrolls away from it
     $follow = $true
     $state = "running"
@@ -34,23 +35,25 @@ function Show-MenuTerminal
             $size = Get-MenuSize
             if ("$($size.Width) $($size.Height)" -ne $lastSize)
             {
-                # The window was resized, or this is the first time round. The terminal is as
-                # big as the middle of the frame, less the space next to the border. It is at
-                # least 2 columns because some characters are that wide
+                # the window was resized, or this is the first time round
                 $lastSize = "$($size.Width) $($size.Height)"
-                $columns = [Math]::Max(2, $size.Width - 4)
-                $rows = [Math]::Max(1, (Get-FrameLayout -Width $size.Width -Height ($size.Height - 4)).ItemRows)
+                $redraw = $true
+            }
 
-                if (-not $terminal)
-                {
-                    $terminal = Start-MenuTerminal -Command $Command -Columns $columns -Rows $rows
-                    if (-not $terminal) { return }
-                }
-                elseif ($terminal.Screen.Columns -ne $columns -or $terminal.Screen.Rows -ne $rows)
-                {
-                    $terminal.Screen.Resize($columns, $rows)
-                    $terminal.Console.Resize($columns, $rows)
-                }
+            # The terminal is as big as the middle of the frame, less the space next to the
+            # border. That changes with the window, and when the footer gets more or fewer
+            # rows. It is at least 2 columns because some characters are that wide
+            $columns = [Math]::Max(2, $size.Width - 4)
+            $rows = [Math]::Max(1, (Get-FrameLayout -Width $size.Width -Height ($size.Height - 4)).ItemRows)
+            if (-not $terminal)
+            {
+                $terminal = Start-MenuTerminal -Command $Command -Columns $columns -Rows $rows
+                if (-not $terminal) { return }
+            }
+            elseif ($terminal.Screen.Columns -ne $columns -or $terminal.Screen.Rows -ne $rows)
+            {
+                $terminal.Screen.Resize($columns, $rows)
+                $terminal.Console.Resize($columns, $rows)
                 $redraw = $true
             }
             $console = $terminal.Console
@@ -65,6 +68,16 @@ function Show-MenuTerminal
                 $reply = $screen.TakeReplies()
                 if ($reply.Length -gt 0) { $console.Write($reply) }
                 $redraw = $true
+            }
+
+            # A full history lets go of its oldest row for every new one, and each time all
+            # the lines that are left move up one. The view moves with them, so it stays on
+            # the same text for as long as that text is there
+            $gone = $screen.DroppedCount - $dropped
+            if ($gone -gt 0)
+            {
+                $dropped = $screen.DroppedCount
+                $top = [int][Math]::Max(0, $top - $gone)
             }
 
             if ($state -eq "running" -and $console.HasExited -and $console.OutputEnded)

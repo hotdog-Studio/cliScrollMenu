@@ -215,6 +215,7 @@ Describe "Invoke-MenuCommand with a terminal" {
         $script:disposed = 0
         $script:exitCode = 0
         $script:screen = $null
+        $script:maxHistory = 5000
         $script:window = [pscustomobject]@{ Width = 80; Height = 24 }
         $script:now = Get-Date -Year 2026 -Month 1 -Day 1 -Hour 12 -Minute 0 -Second 0
 
@@ -245,7 +246,7 @@ Describe "Invoke-MenuCommand with a terminal" {
         Mock -ModuleName CliScrollMenu Start-MenuTerminal {
             $script:started.Add("$Command on $Columns by $Rows") | Out-Null
             # the screen is the real one
-            $script:screen = New-Object -TypeName CliScrollMenu.TerminalScreen -ArgumentList $Columns, $Rows, 5000
+            $script:screen = New-Object -TypeName CliScrollMenu.TerminalScreen -ArgumentList $Columns, $Rows, $script:maxHistory
             [pscustomobject]@{ Console = $script:console; Screen = $script:screen }
         }
         # the way a command is run without a terminal, it has ended before it sent anything
@@ -292,6 +293,11 @@ Describe "Invoke-MenuCommand with a terminal" {
         }
         Mock -ModuleName CliScrollMenu Get-WindowSize { $script:window }
         Mock -ModuleName CliScrollMenu Test-VirtualTerminal { $true }
+    }
+
+    AfterEach {
+        # dont leave a footer behind for the other tests
+        $global:Display = @{}
     }
 
     Context "running" {
@@ -552,6 +558,21 @@ Describe "Invoke-MenuCommand with a terminal" {
             @(Get-TerminalRows -Screen $frames[2])[0] | Should -Be "line 6"
         }
 
+        It "stays where it was scrolled to when the history is full and rows fall out of it" {
+            # a history of 20 rows, and 40 lines on a terminal of 10 rows fill it
+            $script:maxHistory = 20
+            $more = (41..45 | ForEach-Object { "`r`nline $_" }) -join ""
+            Add-Output ((1..40 | ForEach-Object { "line $_" }) -join "`r`n"), "", "", $more, "", ""
+            Send-Keys Wait, Shift+PageUp, Wait, Wait, Wait, Wait, Wait, Enter
+
+            Invoke-MenuCommand -Command "x"
+
+            $frames = Get-Frames
+            # the frame after the scroll, and the one after 5 more lines pushed 5 rows out
+            @(Get-TerminalRows -Screen $frames[1])[0] | Should -Be "line 21"
+            @(Get-TerminalRows -Screen $frames[2])[0] | Should -Be "line 21"
+        }
+
         It "says which lines are on screen" {
             Add-Output $script:lines, "", "", ""
             Send-Keys Wait, Shift+PageUp, Wait, Wait, Wait, Enter
@@ -672,6 +693,20 @@ Describe "Invoke-MenuCommand with a terminal" {
             $script:screen.Rows | Should -Be 6
             # and the frame is drawn again at the new size
             (Get-ScreenRows -Screen (Get-Frames)[1])[0].Length | Should -Be 60
+        }
+
+        It "fits the terminal in what is left when the footer gets more lines" {
+            Add-Output "one", "", "two", "", ""
+            Send-Keys Wait, { foreach ($number in 1..6) { $global:Display["Key$number"] = "value " * 12 } }, Wait, Wait, Wait, Wait, Enter
+
+            Invoke-MenuCommand -Command "x"
+
+            # the footer is 5 rows now and it was 1
+            $script:resized | Should -Be "76 by 6"
+            $script:screen.Rows | Should -Be 6
+            # the frame is as high as before, with the hint and the status under it
+            (Get-ScreenRows -Screen (Get-Frames)[-1]).Count | Should -Be 22
+            (Get-ScreenRows -Screen (Get-Frames)[-1])[6] | Should -BeLike "*one*"
         }
 
         It "does not throw in a window that is too small for a frame" {
@@ -814,6 +849,18 @@ Describe "A real command in the frame" -Skip:($env:OS -ne "Windows_NT") {
         $result.Output[-1] | Should -Be "100000"
         $result.Output.Count | Should -BeGreaterThan 5000
         $result.ExitCode | Should -Be 0
+    }
+
+    It "takes keys while the command prints without a pause" {
+        $idFile = Join-Path $TestDrive "flood.txt"
+        $command = "Set-Content -Path '$idFile' -Value `$PID; [Console]::TreatControlCAsInput = `$true; while (`$true) { 'tick ' * 10 }"
+        Send-KeysWhen -When "tick" -Keys Ctrl+C, Ctrl+C
+        Send-KeysWhen -When "Stopped" -Keys Enter
+
+        $result = Invoke-MenuCommand -Command $command -Title "test" -PassThru
+
+        $result.Stopped | Should -BeTrue
+        Get-Process -Id ([int](Get-Content -Path $idFile)) -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     }
 
     It "gives the exit code of a command that prints nothing" {

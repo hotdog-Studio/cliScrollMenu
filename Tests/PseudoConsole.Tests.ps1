@@ -215,6 +215,24 @@ Describe "A command on a pseudo console" -Skip:($env:OS -ne "Windows_NT") {
         $text[-11..-1] | Should -Be (99990..100000)
     }
 
+    It "makes the command wait when nobody reads what it prints" {
+        # about 5 million characters, a lot more than is kept for a reader that is behind
+        $file = Join-Path $TestDrive "big.txt"
+        $line = "x" * 78
+        [System.IO.File]::WriteAllLines($file, [string[]](@(1..60000 | ForEach-Object { $line }) + "the end"))
+        $terminal = Start-Terminal -Command "cmd /c type `"$file`""
+
+        Start-Sleep -Seconds 4
+        $unread = $terminal.Console.Read([int]::MaxValue)
+
+        $unread.Length | Should -BeLessThan 1100000
+        $terminal.Console.HasExited | Should -BeFalse
+        # and none of it is lost when it does get read
+        $terminal.Screen.Feed($unread)
+        Wait-TerminalEnd $terminal | Should -BeTrue
+        $terminal.Screen.GetText()[-1] | Should -Be "the end"
+    }
+
     It "keeps characters outside ASCII whole" {
         $terminal = Start-Terminal -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ([string][char]0xE9) * 20000"
 
