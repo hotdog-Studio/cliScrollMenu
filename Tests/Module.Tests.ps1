@@ -20,11 +20,11 @@ Describe "The module" {
         (Test-ModuleManifest -Path $script:manifest).PowerShellVersion | Should -Be "5.1"
     }
 
-    It "links to the project, the licence and the releases on GitHub" {
+    It "links to its product page, and to the licence and the releases on GitHub" {
         # the PowerShell Gallery shows these on the page of the module
         $module = Test-ModuleManifest -Path $script:manifest
 
-        $module.ProjectUri.AbsoluteUri | Should -Be "https://github.com/hotdog-Studio/cliScrollMenu"
+        $module.ProjectUri.AbsoluteUri | Should -Be "https://hotdog.studio/projects/cli-scroll-menu"
         $module.LicenseUri.AbsoluteUri | Should -Be "https://github.com/hotdog-Studio/cliScrollMenu/blob/main/LICENSE"
         $module.ReleaseNotes | Should -Be "https://github.com/hotdog-Studio/cliScrollMenu/releases"
     }
