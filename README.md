@@ -5,6 +5,8 @@
 
 A PowerShell module for building interactive, scrollable CLI menus with nested sub-menus, multi-select lists, and a live display area in the footer.
 
+Product page, with screenshots: [hotdog.studio/projects/cli-scroll-menu](https://hotdog.studio/projects/cli-scroll-menu).
+
 ## Design goals
 
 1. Scrollable menus for large item lists

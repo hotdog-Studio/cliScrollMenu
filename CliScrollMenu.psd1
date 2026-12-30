@@ -94,7 +94,7 @@ PrivateData = @{
         LicenseUri = 'https://github.com/hotdog-Studio/cliScrollMenu/blob/main/LICENSE'
 
         # A URL to the main website for this project.
-        ProjectUri = 'https://github.com/hotdog-Studio/cliScrollMenu'
+        ProjectUri = 'https://hotdog.studio/projects/cli-scroll-menu'
 
         # A URL to an icon representing this module.
         # IconUri = ''
